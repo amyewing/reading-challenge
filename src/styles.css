@@ -70,7 +70,7 @@ code { background: var(--sage); padding: 0 4px; border-radius: 4px; }
 /* Phones: keep the top bar on one line */
 @media (max-width: 520px) {
   .topbar { padding: 0.75rem 1rem; gap: 0.75rem; }
-  .topbar .row { gap: 0.9rem; flex-wrap: nowrap; }
+  .topbar .row { gap: 0.75rem; flex-wrap: nowrap; }
   .brand-text { display: none; }
   .wide-only { display: none; }
   .narrow-only { display: inline; }
@@ -445,4 +445,7 @@ button.cover-add.cover-sm { font-size: 1.1rem; }
 .tutorial-dots span { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
 .tutorial-dots span.on { background: var(--green); }
 .tutorial-actions { margin-top: 0; flex-wrap: nowrap; }
-.help-button { border: 1.5px solid currentColor; border-radius: 50%; width: 1.5rem; height: 1.5rem; padding: 0; line-height: 1; font-weight: 700; }
+/* The round ? button in the top bar on phones (an inline span ignores width and height, so make it a box) */
+@media (max-width: 520px) {
+  .help-button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 1.6rem; height: 1.6rem; border: 1.5px solid currentColor; border-radius: 50%; font-weight: 700; line-height: 1; }
+}
