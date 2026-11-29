@@ -5,6 +5,11 @@
 name: reading-challenge
 region: nyc  # close to the Neon database (AWS us-east-1, Virginia)
 
+domains:
+  - domain: readingchallenge.club
+    type: PRIMARY
+    zone: readingchallenge.club  # DNS is hosted at DigitalOcean (includes Kinde's auth.* records)
+
 static_sites:
   - name: web
     github:
