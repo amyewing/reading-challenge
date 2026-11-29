@@ -61,6 +61,23 @@ export default function ChallengePage() {
   const linkBook = search.get('book');
   const [expanded, setExpanded] = useState<Record<string, boolean>>(linkPrompt && linkBook ? { [linkPrompt]: true } : {});
   const [hideFinished, setHideFinished] = useState(false);
+  // Which prompts' "considering" lists you have folded or opened yourself (on this device)
+  const [listFold, setListFold] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('listFold') ?? '{}') || {};
+    } catch {
+      return {};
+    }
+  });
+  function setFolded(promptId: string, folded: boolean) {
+    const next = { ...listFold, [promptId]: folded };
+    setListFold(next);
+    try {
+      localStorage.setItem('listFold', JSON.stringify(next));
+    } catch {
+      /* storage unavailable: the choice just isn't remembered */
+    }
+  }
   // Prompts whose general discussion is open
   const [chat, setChat] = useState<Record<string, boolean | undefined>>({});
   // Open book threads, by "promptId:bookId": the row each is shown under ('first' = the first row with that book)
@@ -476,9 +493,27 @@ export default function ChallengePage() {
                 </div>
               )}
 
-              {myList.length > 0 && (
-                <div className="considering mine">
-                  <p className="eyebrow">{done || myReading.length > 0 ? 'Also on your list' : 'You’re considering'}</p>
+              {myList.length > 0 && (() => {
+                // "Also on your list" is extra once you have read or started a book, so it starts folded
+                const extra = done || myReading.length > 0;
+                const folded = listFold[prompt.id] ?? extra;
+                return (
+                <div className={`considering mine ${folded ? 'folded' : ''}`}>
+                  <button
+                    type="button"
+                    className="considering-toggle"
+                    aria-expanded={!folded}
+                    onClick={() => setFolded(prompt.id, !folded)}
+                  >
+                    <span className="chevron" aria-hidden="true">{folded ? '▸' : '▾'}</span>
+                    <span className="eyebrow">{extra ? 'Also on your list' : 'You’re considering'} ({myList.length})</span>
+                    {folded && (
+                      <span className="considering-summary small muted">
+                        {myList.map((c) => c.books?.title).filter(Boolean).join(', ')}
+                      </span>
+                    )}
+                  </button>
+                  {!folded && (
                   <ul>
                     {myList.map((c) => (
                       <li key={c.id}>
@@ -516,8 +551,10 @@ export default function ChallengePage() {
                       </li>
                     ))}
                   </ul>
+                  )}
                 </div>
-              )}
+                );
+              })()}
 
               <div className={`row prompt-actions ${done ? 'quiet' : ''}`}>
                 {!isDraft && (

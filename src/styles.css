@@ -449,3 +449,14 @@ button.cover-add.cover-sm { font-size: 1.1rem; }
 @media (max-width: 520px) {
   .help-button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 1.6rem; height: 1.6rem; border: 1.5px solid currentColor; border-radius: 50%; font-weight: 700; line-height: 1; }
 }
+
+/* The "considering" list can be folded to one line */
+.considering-toggle { display: flex; align-items: baseline; gap: 0.5rem; width: 100%; background: none; border: none; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; min-width: 0; }
+.considering-toggle .eyebrow { margin: 0; flex: none; }
+.considering-toggle .chevron { flex: none; color: var(--muted); width: 0.8rem; }
+.considering-summary { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.considering-toggle + ul { margin-top: 0.6rem; }
+.considering.folded { padding-top: 0.55rem; padding-bottom: 0.55rem; }
+@media (max-width: 520px) {
+  .considering-summary { display: none; }
+}
