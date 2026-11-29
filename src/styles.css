@@ -184,7 +184,7 @@ h1 .badge, h3 .badge { vertical-align: middle; }
 .swatch-planned { margin-left: 0.6rem; }
 .toggle { display: flex; flex-direction: row; align-items: center; gap: 0.4rem; font-weight: 400; color: var(--muted); }
 .toggle input { width: auto; margin: 0; accent-color: var(--green); }
-@media (max-width: 520px) { .progress-list li { grid-template-columns: 100px 1fr 40px; } }
+@media (max-width: 520px) { .progress-list li { grid-template-columns: 96px 1fr 46px; } }
 
 .prompts { list-style: none; padding: 0; margin: 0; }
 .prompt h3 { font-size: 1.25rem; margin: 0 0 0.25rem; }
@@ -459,4 +459,35 @@ button.cover-add.cover-sm { font-size: 1.1rem; }
 .considering.folded { padding-top: 0.55rem; padding-bottom: 0.55rem; }
 @media (max-width: 520px) {
   .considering-summary { display: none; }
+}
+
+/* Finishing a challenge */
+.celebrate-button, .celebrate-static { flex: none; display: inline-flex; align-items: center; gap: 0.2rem; color: var(--red); }
+.celebrate-button { background: var(--gold); border: 1px solid var(--gold-line); border-radius: 999px; padding: 0.1rem 0.35rem; line-height: 1.2; cursor: pointer; font: inherit; color: var(--red); }
+.celebrate-button:hover { background: #f6e6b8; }
+.celebrate-button:focus-visible { outline: 3px solid var(--sage-mid); outline-offset: 2px; }
+.celebrate-count { font-size: 0.75rem; font-weight: 700; color: var(--ink); }
+.strip-finished { display: inline-flex; align-items: center; gap: 0.3rem; }
+.finished { position: relative; overflow: hidden auto; outline: none; }
+.finished-head { text-align: center; }
+.finished-head h2 { margin: 0.1rem 0 0.4rem; }
+.finished-icon { display: inline-grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--gold); color: var(--red); margin-bottom: 0.4rem; }
+.fav-books { border: none; padding: 0; margin: 0; }
+.fav-books legend { padding: 0; margin-bottom: 0.4rem; font-weight: 500; }
+.fav-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 0.5rem; }
+.fav-book { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; padding: 0.5rem 0.3rem; background: var(--paper-soft); border: 2px solid transparent; border-radius: 12px; text-align: center; cursor: pointer; font: inherit; color: inherit; }
+.fav-book.on { border-color: var(--green); background: var(--sage); }
+.fav-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.reflection-head { display: flex; align-items: center; gap: 0.9rem; }
+.reflection-head h2 { margin: 0; }
+.reflection-fav { display: flex; gap: 0.8rem; align-items: center; }
+.reflection-comments { border-top: 1px solid var(--line); padding-top: 0.8rem; }
+.confetti { position: absolute; inset: 0 0 auto 0; height: 100%; pointer-events: none; overflow: hidden; }
+.confetti span { position: absolute; top: -12px; width: 8px; height: 14px; border-radius: 2px; opacity: 0; animation: confetti-fall 2.6s ease-in 1 both; }
+@keyframes confetti-fall {
+  0% { opacity: 1; translate: 0 0; }
+  100% { opacity: 0; translate: 24px 420px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confetti { display: none; }
 }

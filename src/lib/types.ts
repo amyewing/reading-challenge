@@ -113,7 +113,7 @@ export interface Me {
 /** A message in a discussion thread (the prompt's general thread, or one book's thread on it) */
 export interface PromptMessage {
   id: string;
-  prompt_id: string;
+  prompt_id?: string;
   user_id: string;
   body: string;
   spoiler: boolean;
@@ -129,4 +129,17 @@ export interface MessageCount {
   count: number;
   unread: number;
   books: Book | null;
+}
+
+/** What someone shared on finishing a challenge */
+export interface Reflection {
+  id: string;
+  user_id: string;
+  thoughts: string | null;
+  /** Only the author and the challenge's organiser and group admins can see it */
+  private: boolean;
+  favorite_prompt_id: string | null;
+  favorite_book: Book | null;
+  comment_count: number;
+  updated_at: string;
 }

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
 import { useMe } from '../App';
-import type { Book, BookTag, Challenge, Consideration, Entry, Member, MessageCount, Prompt } from '../lib/types';
+import type { Book, BookTag, Challenge, Consideration, Entry, Member, MessageCount, Prompt, Reflection } from '../lib/types';
 import LogBookDialog from '../components/LogBookDialog';
 import ConsiderDialog from '../components/ConsiderDialog';
 import ReadingProgressDialog from '../components/ReadingProgressDialog';
@@ -16,7 +16,9 @@ import Avatar from '../components/Avatar';
 import BookCover from '../components/BookCover';
 import TagChips from '../components/TagChips';
 import FindItLinks from '../components/FindItLinks';
-import { ChatBubbleIcon } from '../components/Icon';
+import { ChatBubbleIcon, CelebrateIcon } from '../components/Icon';
+import FinishedDialog from '../components/FinishedDialog';
+import ReflectionDialog from '../components/ReflectionDialog';
 
 /** The date stamp on a finished prompt: "Read 14 Mar 2027" (latest finish date), or just "Read" */
 function readStamp(entries: Entry[]) {
@@ -28,6 +30,19 @@ function readStamp(entries: Entry[]) {
   if (!latest) return 'Read';
   const d = new Date(latest + 'T00:00:00');
   return `Read ${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })} ${d.getFullYear()}`;
+}
+
+/** The distinct books among some entries, in the order first logged */
+function uniqueBooks(list: Entry[]): Book[] {
+  const seen = new Set<string>();
+  const books: Book[] = [];
+  for (const e of list) {
+    if (e.books && !seen.has(e.books.id)) {
+      seen.add(e.books.id);
+      books.push(e.books);
+    }
+  }
+  return books;
 }
 
 /** A book that has a thread here but is no longer on the prompt: its title and discussion button on one line */
@@ -47,7 +62,9 @@ type Dialog =
   | { kind: 'log'; prompt: Prompt; entry: Entry | null; book?: Book | null }
   | { kind: 'consider'; prompt: Prompt; consideration: Consideration | null; book?: Book | null; reading?: boolean }
   | { kind: 'reading'; prompt: Prompt; consideration: Consideration }
-  | { kind: 'tags'; book: Book };
+  | { kind: 'tags'; book: Book }
+  | { kind: 'finished'; celebrate: boolean }
+  | { kind: 'thoughts'; reflectionId: string };
 
 
 export default function ChallengePage() {
@@ -96,6 +113,7 @@ export default function ChallengePage() {
         members: Member[];
         bookTags: (BookTag & { book_id: string })[];
         messageCounts: MessageCount[];
+        reflections?: Reflection[];
       }>(`/api/challenges/${challengeId}`),
     [challengeId],
   );
@@ -110,6 +128,25 @@ export default function ChallengePage() {
     }, 150);
   }, [data.data]);
 
+  // The moment logging a book finishes the challenge (every prompt has a book of yours), congratulate
+  // them and ask what they thought. Never on a plain visit: only when this page's own change flips it.
+  const loaded = data.data;
+  const iAmFinished =
+    !!loaded &&
+    loaded.challenge.status === 'active' &&
+    loaded.prompts.length > 0 &&
+    loaded.prompts.every((p) => loaded.entries.some((e) => e.prompt_id === p.id && e.user_id === me.id));
+  const wasFinished = useRef<boolean | null>(null);
+  const justLogged = useRef(false);
+  useEffect(() => {
+    if (!loaded) return;
+    if (wasFinished.current === false && iAmFinished && justLogged.current && !(loaded.reflections ?? []).some((r) => r.user_id === me.id)) {
+      justLogged.current = false;
+      setDialog({ kind: 'finished', celebrate: true });
+    }
+    wasFinished.current = iAmFinished;
+  }, [iAmFinished, !!loaded]);
+
   if (data.loading && !data.data) return <p className="muted">Loading…</p>;
   if (data.error || !data.data)
     return (
@@ -120,6 +157,7 @@ export default function ChallengePage() {
 
   const { challenge, prompts, entries, members } = data.data;
   const considerations = data.data.considerations ?? [];
+  const reflections = data.data.reflections ?? [];
   // Tags by book (already sorted most-chosen first)
   const tagsByBook = new Map<string, BookTag[]>();
   for (const t of data.data.bookTags ?? []) tagsByBook.set(t.book_id, [...(tagsByBook.get(t.book_id) ?? []), t]);
@@ -329,6 +367,8 @@ export default function ChallengePage() {
           <ul className="progress-list">
             {progress.map((p) => {
               const note = progressNote(p);
+              const finished = !isDraft && total > 0 && p.count >= total;
+              const reflection = reflections.find((r) => r.user_id === p.id);
               return (
                 <li key={p.id}>
                   <span className="progress-name with-avatar">
@@ -343,8 +383,36 @@ export default function ChallengePage() {
                     <span className="bar-reading" style={{ width: total ? `${(p.reading / total) * 100}%` : 0 }} />
                     <span className="bar-planned" style={{ width: total ? `${(p.planned / total) * 100}%` : 0 }} />
                   </span>
-                  <span className="small muted">{p.count}/{total}</span>
+                  <span className="progress-count small muted">
+                    {finished ? (
+                      reflection ? (
+                          <button
+                            type="button"
+                            className="celebrate-button"
+                            onClick={() => setDialog({ kind: 'thoughts', reflectionId: reflection.id })}
+                            title={`Finished! Read ${p.id === me.id ? 'your' : p.name + '’s'} thoughts`}
+                            aria-label={`Read ${p.id === me.id ? 'your' : p.name + '’s'} thoughts on finishing${reflection.comment_count > 0 ? `, ${reflection.comment_count} ${reflection.comment_count === 1 ? 'comment' : 'comments'}` : ''}`}
+                          >
+                            <CelebrateIcon />
+                            {reflection.comment_count > 0 && <span className="celebrate-count">{reflection.comment_count > 9 ? "9+" : reflection.comment_count}</span>}
+                          </button>
+                      ) : (
+                        <span className="celebrate-static" title={`${p.id === me.id ? 'You' : p.name} finished every prompt`}>
+                          <CelebrateIcon />
+                        </span>
+                      )
+                    ) : (
+                      `${p.count}/${total}`
+                    )}
+                  </span>
                   {note && <span className="progress-note small muted">{note}</span>}
+                  {finished && p.id === me.id && !reflection && (
+                    <span className="progress-note">
+                      <button type="button" className="pill-button" onClick={() => setDialog({ kind: 'finished', celebrate: false })}>
+                        <CelebrateIcon /> You finished! Share your thoughts
+                      </button>
+                    </span>
+                  )}
                 </li>
               );
             })}
@@ -707,6 +775,7 @@ export default function ChallengePage() {
           initialBook={dialog.book}
           onClose={() => setDialog(null)}
           onSaved={() => {
+            justLogged.current = true;
             setDialog(null);
             data.reload();
           }}
@@ -735,6 +804,44 @@ export default function ChallengePage() {
           }}
         />
       )}
+      {dialog?.kind === 'finished' && (
+        <FinishedDialog
+          challengeId={challenge.id}
+          challengeTitle={challenge.title}
+          prompts={prompts}
+          books={uniqueBooks(entries.filter((e) => e.user_id === me.id))}
+          existing={reflections.find((r) => r.user_id === me.id) ?? null}
+          celebrate={dialog.celebrate}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            setDialog(null);
+            data.reload();
+          }}
+        />
+      )}
+      {dialog?.kind === 'thoughts' && (() => {
+        const r = reflections.find((x) => x.id === dialog.reflectionId);
+        if (!r) return null;
+        const person = members.find((m) => m.user_id === r.user_id);
+        return (
+          <ReflectionDialog
+            challengeId={challenge.id}
+            reflection={r}
+            challengeTitle={challenge.title}
+            person={{
+              name: person?.profiles?.display_name ?? 'A reader',
+              avatar: person?.profiles?.avatar,
+              preset: person?.profiles?.avatar_preset,
+            }}
+            prompts={prompts}
+            myId={me.id}
+            canModerate={canManage}
+            onClose={() => setDialog(null)}
+            onChanged={data.reload}
+            onEdit={() => setDialog({ kind: 'finished', celebrate: false })}
+          />
+        );
+      })()}
       {dialog?.kind === 'reading' && (
         <ReadingProgressDialog
           prompt={dialog.prompt}

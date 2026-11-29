@@ -4,7 +4,8 @@ import type { Book, PromptMessage } from '../lib/types';
 import ChatMessage from './ChatMessage';
 
 interface Props {
-  promptId: string;
+  /** The prompt this thread belongs to (not needed when threadUrl is given) */
+  promptId?: string;
   /** The book this thread is about; without one it is the prompt's general thread */
   book?: Book | null;
   myId: string;
@@ -14,6 +15,11 @@ interface Props {
   unread: number;
   /** Called when counts on the page may be out of date */
   onChanged: () => void;
+  /** For other kinds of thread (comments on someone's thoughts): where to load and post, and where one message is edited or deleted */
+  threadUrl?: string;
+  messageBase?: string;
+  emptyText?: string;
+  placeholder?: string;
 }
 
 const REFRESH_MS = 20_000;
@@ -22,7 +28,18 @@ const REFRESH_MS = 20_000;
  * A discussion thread under a prompt: either how to read the prompt (no book), or thoughts on
  * one book. A book's thread is shown under that book.
  */
-export default function PromptChat({ promptId, book = null, myId, canModerate, unread, onChanged }: Props) {
+export default function PromptChat({
+  promptId,
+  book = null,
+  myId,
+  canModerate,
+  unread,
+  onChanged,
+  threadUrl,
+  messageBase = '/api/messages',
+  emptyText,
+  placeholder,
+}: Props) {
   const [messages, setMessages] = useState<PromptMessage[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState('');
@@ -31,7 +48,7 @@ export default function PromptChat({ promptId, book = null, myId, canModerate, u
   const [sending, setSending] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const firstLoad = useRef(true);
-  const url = book ? `/api/prompts/${promptId}/books/${book.id}/messages` : `/api/prompts/${promptId}/messages`;
+  const url = threadUrl ?? (book ? `/api/prompts/${promptId}/books/${book.id}/messages` : `/api/prompts/${promptId}/messages`);
 
   const load = useCallback(async () => {
     try {
@@ -81,7 +98,7 @@ export default function PromptChat({ promptId, book = null, myId, canModerate, u
     setError(null);
     try {
       const payload = { body, spoiler };
-      if (editing) await api(`/api/messages/${editing.id}`, { method: 'PUT', body: payload });
+      if (editing) await api(`${messageBase}/${editing.id}`, { method: 'PUT', body: payload });
       else await api(url, { method: 'POST', body: payload });
       resetComposer();
       await load();
@@ -96,7 +113,7 @@ export default function PromptChat({ promptId, book = null, myId, canModerate, u
   async function remove(m: PromptMessage) {
     if (!confirm('Delete this message?')) return;
     try {
-      await api(`/api/messages/${m.id}`, { method: 'DELETE' });
+      await api(`${messageBase}/${m.id}`, { method: 'DELETE' });
       if (editing?.id === m.id) resetComposer();
       await load();
       onChanged();
@@ -111,7 +128,8 @@ export default function PromptChat({ promptId, book = null, myId, canModerate, u
         {messages === null && !error && <p className="small muted">Loading…</p>}
         {messages !== null && messages.length === 0 && (
           <p className="small muted">
-            {book ? `Nothing about ${book.title} yet. Be the first to share a thought.` : 'No messages yet. Share how you read this prompt.'}
+            {emptyText ??
+              (book ? `Nothing about ${book.title} yet. Be the first to share a thought.` : 'No messages yet. Share how you read this prompt.')}
           </p>
         )}
         {(messages ?? []).map((m) => {
@@ -148,7 +166,7 @@ export default function PromptChat({ promptId, book = null, myId, canModerate, u
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send();
           }}
-          placeholder={book ? `Write about ${book.title}…` : 'Write a message…'}
+          placeholder={placeholder ?? (book ? `Write about ${book.title}…` : 'Write a message…')}
           aria-label="Message"
         />
         <div className="row chat-options">

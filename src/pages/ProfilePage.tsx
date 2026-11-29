@@ -8,6 +8,7 @@ import Avatar from '../components/Avatar';
 import BookCover from '../components/BookCover';
 import EditProfileDialog from '../components/EditProfileDialog';
 import FindItLinks from '../components/FindItLinks';
+import { CelebrateIcon } from '../components/Icon';
 import MiniBar from '../components/MiniBar';
 import ReadingProgressDialog from '../components/ReadingProgressDialog';
 import RichText from '../components/RichText';
@@ -280,6 +281,9 @@ export default function ProfilePage() {
               <div className={`strip ${c.status === 'draft' ? 'gold' : ''}`}>
                 <span>{c.group_name}</span>
                 {c.status === 'draft' && <span>Draft</span>}
+                {c.status !== 'draft' && c.prompt_count > 0 && c.read_count >= c.prompt_count && (
+                  <span title="Finished every prompt" className="strip-finished"><CelebrateIcon /> Finished</span>
+                )}
               </div>
               <h3>{c.title}</h3>
               <span className="bar">

@@ -6642,7 +6642,18 @@ route("GET", "/api/challenges/:challengeId", async ({ q, params }) => {
      group by m.prompt_id, m.book_id, b.id, r.last_read_at`,
     [params.challengeId]
   );
-  return { challenge, prompts, entries, considerations, members, bookTags, messageCounts };
+  const reflections = await q(
+    `select r.id, r.user_id, r.thoughts, r.private, r.favorite_prompt_id, r.updated_at,
+            case when b.id is null then null
+                 else json_build_object('id', b.id, 'title', b.title, 'author', b.author, 'cover_url', b.cover_url, 'open_library_key', b.open_library_key, 'cover_added_by', b.cover_added_by) end as favorite_book,
+            (select count(*)::int from reflection_comments k where k.reflection_id = r.id) as comment_count
+     from challenge_reflections r
+     left join books b on b.id = r.favorite_book_id
+     where r.challenge_id = $1
+     order by r.created_at`,
+    [params.challengeId]
+  );
+  return { challenge, prompts, entries, considerations, members, bookTags, messageCounts, reflections };
 });
 route("POST", "/api/challenges/:challengeId/transfer", async ({ q, params, body }) => {
   const newOwner = text(body.userId, "New organiser", { max: 128, required: true });
@@ -6894,6 +6905,86 @@ route("PUT", "/api/messages/:messageId", async ({ q, params, body }) => {
 route("DELETE", "/api/messages/:messageId", async ({ q, params }) => {
   const rows = await q("delete from prompt_messages where id = $1 returning id", [params.messageId]);
   if (!rows.length) throw new HttpError(403, "You can only delete your own messages (organisers and group admins can delete any).");
+  return { ok: true };
+});
+route("PUT", "/api/challenges/:challengeId/reflection", async ({ q, params, body }) => {
+  const [challenge] = await q("select status from challenges where id = $1", [params.challengeId]);
+  if (!challenge) throw notFound("This challenge doesn't exist or you're not in its group.");
+  if (challenge.status !== "active") throw badRequest("This challenge has not been launched yet.");
+  const [finished] = await q("select has_finished_challenge($1, current_user_id()) as done", [params.challengeId]);
+  if (!finished?.done) throw badRequest("Finish every prompt first, then you can share your thoughts.");
+  const thoughts = text(body.thoughts, "Your thoughts", { max: 4e3 });
+  const favoriteBook = typeof body.favoriteBookId === "string" && body.favoriteBookId ? body.favoriteBookId : null;
+  const favoritePrompt = typeof body.favoritePromptId === "string" && body.favoritePromptId ? body.favoritePromptId : null;
+  if (!thoughts && !favoriteBook && !favoritePrompt) {
+    throw badRequest("Say something about the challenge, or pick a favourite book or prompt.");
+  }
+  if (favoriteBook) {
+    const rows = await q("select 1 from entries where challenge_id = $1 and user_id = current_user_id() and book_id = $2 limit 1", [
+      params.challengeId,
+      favoriteBook
+    ]);
+    if (!rows.length) throw badRequest("Your favourite book has to be one you logged in this challenge.");
+  }
+  if (favoritePrompt) {
+    const rows = await q("select 1 from prompts where id = $1 and challenge_id = $2", [favoritePrompt, params.challengeId]);
+    if (!rows.length) throw badRequest("That prompt is not part of this challenge.");
+  }
+  const [row] = await q(
+    `insert into challenge_reflections (challenge_id, user_id, thoughts, favorite_book_id, favorite_prompt_id, private)
+     values ($1, current_user_id(), $2, $3, $4, $5)
+     on conflict (challenge_id, user_id) do update
+       set thoughts = excluded.thoughts, favorite_book_id = excluded.favorite_book_id,
+           favorite_prompt_id = excluded.favorite_prompt_id, private = excluded.private, updated_at = now()
+     returning id`,
+    [params.challengeId, thoughts, favoriteBook, favoritePrompt, body.private === true]
+  );
+  return { id: row.id };
+});
+route("DELETE", "/api/challenges/:challengeId/reflection", async ({ q, params }) => {
+  await q("delete from challenge_reflections where challenge_id = $1 and user_id = current_user_id()", [params.challengeId]);
+  return { ok: true };
+});
+route("GET", "/api/reflections/:reflectionId/comments", async ({ q, params }) => {
+  const [reflection] = await q("select id from challenge_reflections where id = $1", [params.reflectionId]);
+  if (!reflection) throw notFound("Those thoughts were not found, or are private.");
+  return q(
+    `select * from (
+       select k.id, k.user_id, k.body, k.spoiler, k.created_at, k.edited_at,
+              json_build_object('display_name', p.display_name) as profiles
+       from reflection_comments k
+       join profiles p on p.id = k.user_id
+       where k.reflection_id = $1
+       order by k.created_at desc
+       limit ${MAX_MESSAGES_SHOWN}) latest
+     order by created_at`,
+    [params.reflectionId]
+  );
+});
+route("POST", "/api/reflections/:reflectionId/comments", async ({ q, params, body }) => {
+  const [reflection] = await q("select id from challenge_reflections where id = $1", [params.reflectionId]);
+  if (!reflection) throw notFound("Those thoughts were not found, or are private.");
+  const input = messageInput(body);
+  const [row] = await q(
+    "insert into reflection_comments (reflection_id, user_id, body, spoiler) values ($1, current_user_id(), $2, $3) returning id",
+    [params.reflectionId, input.text, input.spoiler]
+  );
+  return { id: row.id };
+});
+route("PUT", "/api/reflection-comments/:commentId", async ({ q, params, body }) => {
+  const input = messageInput(body);
+  const rows = await q(
+    "update reflection_comments set body = $2, spoiler = $3, edited_at = now() where id = $1 and user_id = current_user_id() returning id",
+    [params.commentId, input.text, input.spoiler]
+  );
+  if (!rows.length) throw new HttpError(403, "You can only edit your own comments.");
+  return { id: rows[0].id };
+});
+route("DELETE", "/api/reflection-comments/:commentId", async ({ q, params }) => {
+  const rows = await q("delete from reflection_comments where id = $1 returning id", [params.commentId]);
+  if (!rows.length) {
+    throw new HttpError(403, "You can only delete your own comments (the author of the thoughts, organisers and group admins can delete any).");
+  }
   return { ok: true };
 });
 route("GET", "/api/people/:userId", async ({ q, params }) => {
