@@ -73,7 +73,8 @@ Check everything compiles with `npm run typecheck`.
 2. **API:** Settings → APIs → Add API, with audience `https://api.readingchallenge`. Then open **Applications** and authorize your app.
 3. **Before inviting people:**
    - Under Settings → Authentication → Google / Facebook, add your own client keys instead of Kinde's shared test keys.
-   - Set up a **Kinde custom domain** (for example `auth.yourdomain.com`) so people stay signed in when they reload the page. Then use that domain for `VITE_KINDE_DOMAIN` and `KINDE_DOMAIN`.
+   - Set up a **Kinde custom domain** so people stay signed in when they reload the page. The live site uses `auth.readingchallenge.club` for `VITE_KINDE_DOMAIN` and `KINDE_DOMAIN` in [.do/app.yaml](.do/app.yaml). The two must match, and the domain must be verified in Kinde before deploying, or nobody can sign in. Local development can keep using the `*.kinde.com` domain.
+   - If you use your own Google / Facebook keys, add `https://auth.readingchallenge.club/login/callback` as an allowed redirect URI in their developer consoles.
 
 ### Neon (database)
 1. Create a project.
@@ -97,7 +98,7 @@ The app follows the same layout as [bmewing/boardgamemeetups](https://github.com
    ```
 2. Push the project to GitHub (a private repository is fine).
 3. In DigitalOcean, create an App from the repository using [.do/app.yaml](.do/app.yaml), with your GitHub username filled in. Then add `DATABASE_URL` as an **encrypted** environment variable on the `api` function.
-4. Add the live URL to Kinde's allowed callback and logout URLs.
+4. Add the live URLs (`https://readingchallenge.club`, and `https://www.readingchallenge.club` if used) to Kinde's allowed callback and logout URLs.
 
 ## Troubleshooting
 

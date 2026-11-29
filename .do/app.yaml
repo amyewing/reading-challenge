@@ -18,9 +18,9 @@ static_sites:
       - key: VITE_KINDE_CLIENT_ID
         scope: BUILD_TIME
         value: 5c4c291c58724b9594943007b774a8f1
-      - key: VITE_KINDE_DOMAIN  # switch to your Kinde custom domain once set up (see README)
+      - key: VITE_KINDE_DOMAIN  # Kinde custom domain (see README)
         scope: BUILD_TIME
-        value: https://amyewing.kinde.com
+        value: https://auth.readingchallenge.club
       - key: VITE_KINDE_AUDIENCE
         scope: BUILD_TIME
         value: https://api.readingchallenge
@@ -40,9 +40,9 @@ functions:
       - key: DATABASE_URL  # Neon pooled connection string; set as SECRET in the dashboard
         scope: RUN_AND_BUILD_TIME
         type: SECRET
-      - key: KINDE_DOMAIN  # must match the token issuer (your custom domain, once set up)
+      - key: KINDE_DOMAIN  # must match the token issuer, so the same as VITE_KINDE_DOMAIN above
         scope: RUN_AND_BUILD_TIME
-        value: https://amyewing.kinde.com
+        value: https://auth.readingchallenge.club
       - key: KINDE_AUDIENCE
         scope: RUN_AND_BUILD_TIME
         value: https://api.readingchallenge
