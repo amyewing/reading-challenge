@@ -5,6 +5,7 @@ import BookPicker, { bookPayload, isComplete, pickedFromBook, type PickedBook } 
 import DialogTags, { saveDialogTags } from './DialogTags';
 import RichText from './RichText';
 import { useMyBookTags } from '../lib/useMyBookTags';
+import { useReadBefore } from '../lib/useReadBefore';
 
 interface Props {
   prompt: Prompt;
@@ -23,9 +24,16 @@ export default function ConsiderDialog({ prompt, existing, initialBook, reading 
   const [picked, setPicked] = useState<PickedBook | null>(pickedFromBook(existing?.books ?? initialBook));
   const [reason, setReason] = useState(existing?.reason ?? '');
   const [progress, setProgress] = useState(0);
+  const [reread, setReread] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const myTags = useMyBookTags(picked?.kind === 'existing' ? picked.book.id : null);
+
+  // Starting a book you've logged before: tick "re-read" for them (they can untick it)
+  const readBefore = useReadBefore(picked?.kind === 'existing' ? picked.book.id : null);
+  useEffect(() => {
+    if (readBefore && reading && !existing) setReread(true);
+  }, [readBefore, reading, existing]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -42,7 +50,7 @@ export default function ConsiderDialog({ prompt, existing, initialBook, reading 
       const body = {
         book: bookPayload(picked),
         reason: reason.trim() || null,
-        ...(reading && !existing ? { reading: true, progress } : {}),
+        ...(reading && !existing ? { reading: true, progress, reread } : {}),
       };
       const saved = existing
         ? await api<{ bookId: string }>(`/api/considerations/${existing.id}`, { method: 'PUT', body })
@@ -80,6 +88,14 @@ export default function ConsiderDialog({ prompt, existing, initialBook, reading 
           <label>
             How far in are you? <span className="muted">(roughly {progress}%, visible to your group)</span>
             <input type="range" min={0} max={100} step={5} value={progress} onChange={(e) => setProgress(Number(e.target.value))} />
+          </label>
+        )}
+
+        {picked && reading && !existing && (
+          <label className="toggle">
+            <input type="checkbox" checked={reread} onChange={(e) => setReread(e.target.checked)} />
+            This is a re-read
+            {readBefore && <span className="muted small"> · you've logged this book before</span>}
           </label>
         )}
 

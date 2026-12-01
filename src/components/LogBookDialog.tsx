@@ -4,46 +4,36 @@ import type { Book, Entry, Prompt } from '../lib/types';
 import BookPicker, { bookPayload, isComplete, pickedFromBook, type PickedBook } from './BookPicker';
 import DialogTags, { saveDialogTags } from './DialogTags';
 import { useMyBookTags } from '../lib/useMyBookTags';
+import { useReadBefore } from '../lib/useReadBefore';
 
 interface Props {
   prompt: Prompt;
   existing: Entry | null;
   /** Start with this book chosen (e.g. logging a book from your "considering" list) */
   initialBook?: Book | null;
+  /** Carry over the re-read mark from a book you were reading */
+  initialReread?: boolean;
   onClose: () => void;
   onSaved: () => void;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-export default function LogBookDialog({ prompt, existing, initialBook, onClose, onSaved }: Props) {
+export default function LogBookDialog({ prompt, existing, initialBook, initialReread = false, onClose, onSaved }: Props) {
   const [picked, setPicked] = useState<PickedBook | null>(pickedFromBook(initialBook ?? existing?.books));
   const [finishedOn, setFinishedOn] = useState(existing?.finished_on ?? today());
   const [rating, setRating] = useState<number | null>(existing?.rating ?? null);
   const [notes, setNotes] = useState(existing?.notes ?? '');
-  const [reread, setReread] = useState(existing?.reread ?? false);
-  const [readBefore, setReadBefore] = useState(false);
+  const [reread, setReread] = useState(existing?.reread ?? initialReread);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const myTags = useMyBookTags(picked?.kind === 'existing' ? picked.book.id : null);
 
   // Logging a new read of a book you've logged before: tick "re-read" for them (they can untick it)
-  const pickedId = picked?.kind === 'existing' ? picked.book.id : null;
+  const readBefore = useReadBefore(picked?.kind === 'existing' ? picked.book.id : null);
   useEffect(() => {
-    setReadBefore(false);
-    if (!pickedId) return;
-    let cancelled = false;
-    api<{ readBefore: boolean }>(`/api/books/${pickedId}/read-before`)
-      .then((r) => {
-        if (cancelled || !r?.readBefore) return;
-        setReadBefore(true);
-        if (!existing) setReread(true);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [pickedId, existing]);
+    if (readBefore && !existing) setReread(true);
+  }, [readBefore, existing]);
 
   // Close on Escape
   useEffect(() => {

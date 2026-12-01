@@ -153,6 +153,8 @@ create table considerations (
   status        text not null default 'considering' check (status in ('considering', 'reading')),
   progress      smallint check (progress between 0 and 100),
   started_on    date,
+  -- true when the book you're reading is a re-read (carries into entries.reread when you log it)
+  reread        boolean not null default false,
   unique (prompt_id, user_id, book_id)
 );
 create index considerations_challenge_idx on considerations (challenge_id);

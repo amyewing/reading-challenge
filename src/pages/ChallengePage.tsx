@@ -59,7 +59,7 @@ function AlsoDiscussed({ title, button, thread }: { title: string; button: React
 }
 
 type Dialog =
-  | { kind: 'log'; prompt: Prompt; entry: Entry | null; book?: Book | null }
+  | { kind: 'log'; prompt: Prompt; entry: Entry | null; book?: Book | null; reread?: boolean }
   | { kind: 'consider'; prompt: Prompt; consideration: Consideration | null; book?: Book | null; reading?: boolean }
   | { kind: 'reading'; prompt: Prompt; consideration: Consideration }
   | { kind: 'tags'; book: Book }
@@ -533,6 +533,7 @@ export default function ChallengePage() {
                         <div className="grow">
                           <strong>{c.books?.title}</strong>
                           {c.books?.author && <span className="muted"> — {c.books.author}</span>}
+                          {c.reread && <> <span className="badge">Re-read</span></>}
                           <div className="reading-line small muted">
                             <MiniBar percent={c.progress} />
                             <span>
@@ -547,7 +548,7 @@ export default function ChallengePage() {
                           {!isDraft && (
                             <button
                               className="small"
-                              onClick={() => setDialog({ kind: 'log', prompt, entry: null, book: c.books })}
+                              onClick={() => setDialog({ kind: 'log', prompt, entry: null, book: c.books, reread: c.reread })}
                             >
                               Finished it
                             </button>
@@ -694,7 +695,10 @@ export default function ChallengePage() {
                                   {c.books?.author && <span className="muted"> — {c.books.author}</span>}
                                   <div className="reading-line small muted">
                                     <MiniBar percent={c.progress} />
-                                    <span><PersonLink id={c.user_id} name={c.profiles?.display_name} /> · about {c.progress ?? 0}%</span>
+                                    <span>
+                                      <PersonLink id={c.user_id} name={c.profiles?.display_name} /> · about {c.progress ?? 0}%
+                                      {c.reread && <> · <span className="badge">Re-read</span></>}
+                                    </span>
                                   </div>
                                   {bookActions(prompt, c.books, `or-${c.id}`)}
                                 </div>
@@ -775,6 +779,7 @@ export default function ChallengePage() {
           prompt={dialog.prompt}
           existing={dialog.entry}
           initialBook={dialog.book}
+          initialReread={dialog.reread}
           onClose={() => setDialog(null)}
           onSaved={() => {
             justLogged.current = true;

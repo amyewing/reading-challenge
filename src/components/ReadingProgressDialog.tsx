@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import type { Consideration, Prompt } from '../lib/types';
 import BookCover from './BookCover';
+import { useReadBefore } from '../lib/useReadBefore';
 
 interface Props {
   prompt: Prompt;
@@ -23,8 +24,15 @@ const QUICK = [
 export default function ReadingProgressDialog({ prompt, consideration, onClose, onSaved }: Props) {
   const reading = consideration.status === 'reading';
   const [progress, setProgress] = useState(consideration.progress ?? 0);
+  const [reread, setReread] = useState(consideration.reread ?? false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Starting a book from your list that you've logged before: tick "re-read" for them
+  const readBefore = useReadBefore(reading ? null : consideration.books?.id ?? null);
+  useEffect(() => {
+    if (readBefore) setReread(true);
+  }, [readBefore]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -37,7 +45,7 @@ export default function ReadingProgressDialog({ prompt, consideration, onClose, 
     setSaving(true);
     setError(null);
     try {
-      await api(`/api/considerations/${consideration.id}/reading`, { method: 'PUT', body: { progress } });
+      await api(`/api/considerations/${consideration.id}/reading`, { method: 'PUT', body: { progress, reread } });
       onSaved();
     } catch (err: any) {
       setError(err.message);
@@ -89,6 +97,11 @@ export default function ReadingProgressDialog({ prompt, consideration, onClose, 
           ))}
         </div>
         <p className="small muted">A rough guess is fine. Your group can see it.</p>
+        <label className="toggle">
+          <input type="checkbox" checked={reread} onChange={(e) => setReread(e.target.checked)} />
+          This is a re-read
+          {readBefore && <span className="muted small"> · you've logged this book before</span>}
+        </label>
 
         {error && <p className="error">{error}</p>}
         <div className="row dialog-actions">

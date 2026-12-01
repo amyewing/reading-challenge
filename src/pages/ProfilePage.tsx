@@ -56,6 +56,7 @@ interface ProfileConsideration extends WithPrompt {
   status: 'considering' | 'reading';
   progress: number | null;
   started_on: string | null;
+  reread: boolean;
   reason: string | null;
   created_at: string;
 }
@@ -201,6 +202,7 @@ export default function ProfilePage() {
                 <div className="grow">
                   <strong>{book.title}</strong>
                   {book.author && <span className="muted"> — {book.author}</span>}
+                  {rows[0].reread && <> <span className="badge">Re-read</span></>}
                   <div className="reading-line small muted">
                     <MiniBar percent={rows[0].progress} />
                     <span>
@@ -340,6 +342,7 @@ export default function ProfilePage() {
               status: updating.status,
               progress: updating.progress,
               started_on: updating.started_on,
+              reread: updating.reread,
               books: updating.books,
               profiles: null,
             } satisfies Consideration

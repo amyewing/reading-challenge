@@ -76,6 +76,8 @@ export interface Consideration {
   /** Approximate percentage read (0-100) while reading */
   progress: number | null;
   started_on: string | null;
+  /** True when the book you're reading is a re-read */
+  reread: boolean;
   books: Book | null;
   profiles: Pick<Profile, 'display_name'> | null;
 }

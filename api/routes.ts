@@ -448,7 +448,7 @@ route('GET', '/api/challenges/:challengeId', async ({ q, params }) => {
     [params.challengeId],
   );
   const considerations = await q(
-    `select c.id, c.prompt_id, c.user_id, c.reason, c.created_at, c.status, c.progress, c.started_on::text,
+    `select c.id, c.prompt_id, c.user_id, c.reason, c.created_at, c.status, c.progress, c.started_on::text, c.reread,
             json_build_object('id', b.id, 'title', b.title, 'author', b.author, 'cover_url', b.cover_url, 'open_library_key', b.open_library_key, 'cover_added_by', b.cover_added_by) as books,
             json_build_object('display_name', p.display_name) as profiles
      from considerations c
@@ -647,6 +647,7 @@ route('POST', '/api/prompts/:promptId/considerations', async ({ q, params, body 
   // Optionally start reading it now, with a rough progress
   const reading = body.reading === true;
   const progress = reading ? percent(body.progress ?? 0) : null;
+  const reread = reading && body.reread === true;
 
   const [{ n }] = await q(
     'select count(*)::int as n from considerations where prompt_id = $1 and user_id = current_user_id() and book_id <> $2',
@@ -659,17 +660,18 @@ route('POST', '/api/prompts/:promptId/considerations', async ({ q, params, body 
   // Adding a book that's already on your list for this prompt just updates the reason
   // (and starts it, if asked to)
   const [row] = await q(
-    `insert into considerations (challenge_id, prompt_id, user_id, book_id, reason, status, progress, started_on)
-     values ($1, $2, current_user_id(), $3, $4, $5::text, $6::smallint, case when $5::text = 'reading' then current_date end)
+    `insert into considerations (challenge_id, prompt_id, user_id, book_id, reason, status, progress, started_on, reread)
+     values ($1, $2, current_user_id(), $3, $4, $5::text, $6::smallint, case when $5::text = 'reading' then current_date end, $7::boolean)
      on conflict (prompt_id, user_id, book_id) do update
        set reason = coalesce(excluded.reason, considerations.reason),
            status = case when excluded.status = 'reading' then 'reading' else considerations.status end,
            progress = case when excluded.status = 'reading' then excluded.progress else considerations.progress end,
            started_on = case when excluded.status = 'reading'
                              then coalesce(considerations.started_on, current_date) else considerations.started_on end,
+           reread = case when excluded.status = 'reading' then excluded.reread else considerations.reread end,
            updated_at = now()
      returning id`,
-    [prompt.challenge_id, params.promptId, bookId, reason, reading ? 'reading' : 'considering', progress],
+    [prompt.challenge_id, params.promptId, bookId, reason, reading ? 'reading' : 'considering', progress, reread],
   );
   return { id: row.id, bookId };
 });
@@ -707,6 +709,8 @@ route('DELETE', '/api/considerations/:considerationId', async ({ q, params }) =>
 /** Start reading a book on your list, or update how far through it you are */
 route('PUT', '/api/considerations/:considerationId/reading', async ({ q, params, body }) => {
   const progress = percent(body.progress);
+  // Optional: leave the re-read mark alone when the request doesn't say
+  const reread = typeof body.reread === 'boolean' ? body.reread : null;
   const [existing] = await q(
     'select id, challenge_id, book_id from considerations where id = $1 and user_id = current_user_id()',
     [params.considerationId],
@@ -715,10 +719,11 @@ route('PUT', '/api/considerations/:considerationId/reading', async ({ q, params,
   // The same book counting for two prompts of this challenge moves along together
   await q(
     `update considerations
-     set status = 'reading', progress = $2, started_on = coalesce(started_on, current_date), updated_at = now()
+     set status = 'reading', progress = $2, started_on = coalesce(started_on, current_date),
+         reread = coalesce($5::boolean, reread), updated_at = now()
      where user_id = current_user_id() and challenge_id = $3 and book_id = $4
        and (id = $1 or status = 'reading')`,
-    [existing.id, progress, existing.challenge_id, existing.book_id],
+    [existing.id, progress, existing.challenge_id, existing.book_id, reread],
   );
   return { id: existing.id };
 });
@@ -726,7 +731,7 @@ route('PUT', '/api/considerations/:considerationId/reading', async ({ q, params,
 /** Stop reading: the book goes back to being one you're considering */
 route('DELETE', '/api/considerations/:considerationId/reading', async ({ q, params }) => {
   await q(
-    `update considerations set status = 'considering', progress = null, started_on = null, updated_at = now()
+    `update considerations set status = 'considering', progress = null, started_on = null, reread = false, updated_at = now()
      where id = $1 and user_id = current_user_id()`,
     [params.considerationId],
   );
@@ -974,7 +979,7 @@ route('GET', '/api/people/:userId', async ({ q, params }) => {
   );
 
   const considerations = await q(
-    `select k.id, k.status, k.progress, k.started_on::text, k.reason, k.created_at,
+    `select k.id, k.status, k.progress, k.started_on::text, k.reread, k.reason, k.created_at,
             json_build_object('id', b.id, 'title', b.title, 'author', b.author, 'cover_url', b.cover_url, 'open_library_key', b.open_library_key, 'cover_added_by', b.cover_added_by) as books,
             pr.id as prompt_id, pr.title as prompt_title, c.id as challenge_id, c.title as challenge_title
      from considerations k
