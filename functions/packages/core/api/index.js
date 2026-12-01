@@ -6589,7 +6589,7 @@ route("GET", "/api/challenges/:challengeId", async ({ q, params }) => {
     [params.challengeId]
   );
   const entries = await q(
-    `select e.id, e.prompt_id, e.user_id, e.finished_on::text, e.rating, e.notes,
+    `select e.id, e.prompt_id, e.user_id, e.finished_on::text, e.rating, e.notes, e.reread,
             json_build_object('id', b.id, 'title', b.title, 'author', b.author, 'cover_url', b.cover_url, 'open_library_key', b.open_library_key, 'cover_added_by', b.cover_added_by) as books,
             json_build_object('display_name', p.display_name) as profiles
      from entries e
@@ -6600,7 +6600,7 @@ route("GET", "/api/challenges/:challengeId", async ({ q, params }) => {
     [params.challengeId]
   );
   const considerations = await q(
-    `select c.id, c.prompt_id, c.user_id, c.reason, c.created_at, c.status, c.progress, c.started_on::text,
+    `select c.id, c.prompt_id, c.user_id, c.reason, c.created_at, c.status, c.progress, c.started_on::text, c.reread,
             json_build_object('id', b.id, 'title', b.title, 'author', b.author, 'cover_url', b.cover_url, 'open_library_key', b.open_library_key, 'cover_added_by', b.cover_added_by) as books,
             json_build_object('display_name', p.display_name) as profiles
      from considerations c
@@ -6699,7 +6699,8 @@ function entryDetails(body) {
   return {
     finishedOn: date(body.finishedOn, "Finished date"),
     rating: rating(body.rating),
-    notes: text(body.notes, "Notes", { max: 5e3 })
+    notes: text(body.notes, "Notes", { max: 5e3 }),
+    reread: body.reread === true
   };
 }
 async function checkNotLoggedTwice(q, promptId, bookId, exceptEntryId) {
@@ -6727,10 +6728,10 @@ route("POST", "/api/prompts/:promptId/entries", async ({ q, params, body }) => {
   ]);
   if (n >= MAX_BOOKS_PER_PROMPT) throw badRequest(`You can log up to ${MAX_BOOKS_PER_PROMPT} books for one prompt.`);
   const [entry] = await q(
-    `insert into entries (challenge_id, prompt_id, user_id, book_id, finished_on, rating, notes)
-     values ($1, $2, current_user_id(), $3, $4, $5, $6)
+    `insert into entries (challenge_id, prompt_id, user_id, book_id, finished_on, rating, notes, reread)
+     values ($1, $2, current_user_id(), $3, $4, $5, $6, $7)
      returning id`,
-    [prompt.challenge_id, params.promptId, bookId, details.finishedOn, details.rating, details.notes]
+    [prompt.challenge_id, params.promptId, bookId, details.finishedOn, details.rating, details.notes, details.reread]
   );
   await graduateConsideration(q, params.promptId, bookId);
   return { id: entry.id, bookId };
@@ -6747,9 +6748,9 @@ route("PUT", "/api/entries/:entryId", async ({ q, params, body }) => {
   const details = entryDetails(body);
   await checkNotLoggedTwice(q, entry.prompt_id, bookId, entry.id);
   await q(
-    `update entries set book_id = $2, finished_on = $3, rating = $4, notes = $5, updated_at = now()
+    `update entries set book_id = $2, finished_on = $3, rating = $4, notes = $5, reread = $6, updated_at = now()
      where id = $1`,
-    [entry.id, bookId, details.finishedOn, details.rating, details.notes]
+    [entry.id, bookId, details.finishedOn, details.rating, details.notes, details.reread]
   );
   await graduateConsideration(q, entry.prompt_id, bookId);
   return { id: entry.id, bookId };
@@ -6765,6 +6766,7 @@ route("POST", "/api/prompts/:promptId/considerations", async ({ q, params, body 
   const reason = text(body.reason, "Why it might fit", { max: 2e3 });
   const reading = body.reading === true;
   const progress = reading ? percent(body.progress ?? 0) : null;
+  const reread = reading && body.reread === true;
   const [{ n }] = await q(
     "select count(*)::int as n from considerations where prompt_id = $1 and user_id = current_user_id() and book_id <> $2",
     [params.promptId, bookId]
@@ -6773,17 +6775,18 @@ route("POST", "/api/prompts/:promptId/considerations", async ({ q, params, body 
     throw badRequest(`You can consider up to ${MAX_CONSIDERING_PER_PROMPT} books per prompt. Remove one to add another.`);
   }
   const [row] = await q(
-    `insert into considerations (challenge_id, prompt_id, user_id, book_id, reason, status, progress, started_on)
-     values ($1, $2, current_user_id(), $3, $4, $5::text, $6::smallint, case when $5::text = 'reading' then current_date end)
+    `insert into considerations (challenge_id, prompt_id, user_id, book_id, reason, status, progress, started_on, reread)
+     values ($1, $2, current_user_id(), $3, $4, $5::text, $6::smallint, case when $5::text = 'reading' then current_date end, $7::boolean)
      on conflict (prompt_id, user_id, book_id) do update
        set reason = coalesce(excluded.reason, considerations.reason),
            status = case when excluded.status = 'reading' then 'reading' else considerations.status end,
            progress = case when excluded.status = 'reading' then excluded.progress else considerations.progress end,
            started_on = case when excluded.status = 'reading'
                              then coalesce(considerations.started_on, current_date) else considerations.started_on end,
+           reread = case when excluded.status = 'reading' then excluded.reread else considerations.reread end,
            updated_at = now()
      returning id`,
-    [prompt.challenge_id, params.promptId, bookId, reason, reading ? "reading" : "considering", progress]
+    [prompt.challenge_id, params.promptId, bookId, reason, reading ? "reading" : "considering", progress, reread]
   );
   return { id: row.id, bookId };
 });
@@ -6812,6 +6815,7 @@ route("DELETE", "/api/considerations/:considerationId", async ({ q, params }) =>
 });
 route("PUT", "/api/considerations/:considerationId/reading", async ({ q, params, body }) => {
   const progress = percent(body.progress);
+  const reread = typeof body.reread === "boolean" ? body.reread : null;
   const [existing] = await q(
     "select id, challenge_id, book_id from considerations where id = $1 and user_id = current_user_id()",
     [params.considerationId]
@@ -6819,16 +6823,17 @@ route("PUT", "/api/considerations/:considerationId/reading", async ({ q, params,
   if (!existing) throw notFound("That book isn't on your list any more.");
   await q(
     `update considerations
-     set status = 'reading', progress = $2, started_on = coalesce(started_on, current_date), updated_at = now()
+     set status = 'reading', progress = $2, started_on = coalesce(started_on, current_date),
+         reread = coalesce($5::boolean, reread), updated_at = now()
      where user_id = current_user_id() and challenge_id = $3 and book_id = $4
        and (id = $1 or status = 'reading')`,
-    [existing.id, progress, existing.challenge_id, existing.book_id]
+    [existing.id, progress, existing.challenge_id, existing.book_id, reread]
   );
   return { id: existing.id };
 });
 route("DELETE", "/api/considerations/:considerationId/reading", async ({ q, params }) => {
   await q(
-    `update considerations set status = 'considering', progress = null, started_on = null, updated_at = now()
+    `update considerations set status = 'considering', progress = null, started_on = null, reread = false, updated_at = now()
      where id = $1 and user_id = current_user_id()`,
     [params.considerationId]
   );
@@ -7021,7 +7026,7 @@ route("GET", "/api/people/:userId", async ({ q, params }) => {
     [person.id]
   );
   const entries = await q(
-    `select e.id, e.finished_on::text, e.rating, e.notes, e.created_at,
+    `select e.id, e.finished_on::text, e.rating, e.notes, e.reread, e.created_at,
             json_build_object('id', b.id, 'title', b.title, 'author', b.author, 'cover_url', b.cover_url, 'open_library_key', b.open_library_key, 'cover_added_by', b.cover_added_by) as books,
             pr.id as prompt_id, pr.title as prompt_title, c.id as challenge_id, c.title as challenge_title
      from entries e
@@ -7033,7 +7038,7 @@ route("GET", "/api/people/:userId", async ({ q, params }) => {
     [person.id]
   );
   const considerations = await q(
-    `select k.id, k.status, k.progress, k.started_on::text, k.reason, k.created_at,
+    `select k.id, k.status, k.progress, k.started_on::text, k.reread, k.reason, k.created_at,
             json_build_object('id', b.id, 'title', b.title, 'author', b.author, 'cover_url', b.cover_url, 'open_library_key', b.open_library_key, 'cover_added_by', b.cover_added_by) as books,
             pr.id as prompt_id, pr.title as prompt_title, c.id as challenge_id, c.title as challenge_title
      from considerations k
@@ -7098,6 +7103,13 @@ async function bookTagSummary(q, bookId) {
   );
 }
 route("GET", "/api/books/:bookId/tags", async ({ q, params }) => bookTagSummary(q, params.bookId));
+route("GET", "/api/books/:bookId/read-before", async ({ q, params }) => {
+  const [row] = await q(
+    "select exists(select 1 from entries where book_id = $1 and user_id = current_user_id()) as read_before",
+    [params.bookId]
+  );
+  return { readBefore: row.read_before };
+});
 route("PUT", "/api/books/:bookId/my-tags", async ({ q, params, body }) => {
   const raw = Array.isArray(body.tagIds) ? body.tagIds : null;
   if (!raw) throw badRequest("tagIds must be a list.");
@@ -7131,7 +7143,7 @@ route("POST", "/api/books/search", async ({ q, body }) => {
                 from book_tags bt join tags t on t.id = bt.tag_id
                 where bt.book_id = b.id group by t.id) x), '[]') as tags,
             coalesce((select json_agg(r order by r.created_at desc) from (
-                select e.created_at, e.rating, p.display_name, pr.title as prompt_title,
+                select e.created_at, e.rating, e.reread, p.display_name, pr.title as prompt_title,
                        c.id as challenge_id, c.title as challenge_title
                 from entries e
                 join profiles p on p.id = e.user_id
