@@ -59,6 +59,7 @@ export interface Entry {
   finished_on: string | null;
   rating: number | null;
   notes: string | null;
+  reread: boolean;
   books: Book | null;
   profiles: Pick<Profile, 'display_name'> | null;
 }

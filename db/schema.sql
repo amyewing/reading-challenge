@@ -132,6 +132,7 @@ create table entries (
   finished_on   date,
   rating        smallint check (rating between 1 and 5),
   notes         text,
+  reread        boolean not null default false,
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now(),
   constraint entries_prompt_user_book_key unique (prompt_id, user_id, book_id)

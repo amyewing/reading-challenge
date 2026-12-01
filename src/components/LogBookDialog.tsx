@@ -21,9 +21,29 @@ export default function LogBookDialog({ prompt, existing, initialBook, onClose, 
   const [finishedOn, setFinishedOn] = useState(existing?.finished_on ?? today());
   const [rating, setRating] = useState<number | null>(existing?.rating ?? null);
   const [notes, setNotes] = useState(existing?.notes ?? '');
+  const [reread, setReread] = useState(existing?.reread ?? false);
+  const [readBefore, setReadBefore] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const myTags = useMyBookTags(picked?.kind === 'existing' ? picked.book.id : null);
+
+  // Logging a new read of a book you've logged before: tick "re-read" for them (they can untick it)
+  const pickedId = picked?.kind === 'existing' ? picked.book.id : null;
+  useEffect(() => {
+    setReadBefore(false);
+    if (!pickedId) return;
+    let cancelled = false;
+    api<{ readBefore: boolean }>(`/api/books/${pickedId}/read-before`)
+      .then((r) => {
+        if (cancelled || !r?.readBefore) return;
+        setReadBefore(true);
+        if (!existing) setReread(true);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [pickedId, existing]);
 
   // Close on Escape
   useEffect(() => {
@@ -38,7 +58,7 @@ export default function LogBookDialog({ prompt, existing, initialBook, onClose, 
     setSaving(true);
     setError(null);
     try {
-      const body = { book: bookPayload(picked), finishedOn: finishedOn || null, rating, notes: notes.trim() || null };
+      const body = { book: bookPayload(picked), finishedOn: finishedOn || null, rating, notes: notes.trim() || null, reread };
       const saved = existing
         ? await api<{ bookId: string }>(`/api/entries/${existing.id}`, { method: 'PUT', body })
         : await api<{ bookId: string }>(`/api/prompts/${prompt.id}/entries`, { method: 'POST', body });
@@ -92,6 +112,11 @@ export default function LogBookDialog({ prompt, existing, initialBook, onClose, 
                 </div>
               </div>
             </div>
+            <label className="toggle">
+              <input type="checkbox" checked={reread} onChange={(e) => setReread(e.target.checked)} />
+              This is a re-read
+              {readBefore && !existing && <span className="muted small"> · you've logged this book before</span>}
+            </label>
             <label>
               Notes <span className="muted">(optional, visible to your group)</span>
               <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="What did you think?" />

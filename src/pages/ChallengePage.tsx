@@ -509,6 +509,7 @@ export default function ChallengePage() {
                         {entry.books?.author && <div className="small muted">{entry.books.author}</div>}
                         <div className="small">
                           {entry.rating && '★'.repeat(entry.rating)}
+                          {entry.reread && <>{entry.rating ? ' ' : ''}<span className="badge">Re-read</span></>}
                           {entry.finished_on && (
                             <span className="muted"> · finished {new Date(entry.finished_on + 'T00:00:00').toLocaleDateString()}</span>
                           )}
@@ -670,6 +671,7 @@ export default function ChallengePage() {
                                   <div className="small muted">
                                     <PersonLink id={e.user_id} name={e.profiles?.display_name} />
                                     {e.rating && ` · ${'★'.repeat(e.rating)}`}
+                                    {e.reread && <> · <span className="badge">Re-read</span></>}
                                   </div>
                                   {e.notes && <p className="small notes">{e.notes}</p>}
                                   {bookActions(prompt, e.books, `oe-${e.id}`)}

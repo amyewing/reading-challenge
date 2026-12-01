@@ -16,6 +16,7 @@ interface Activity {
   challenge_id: string;
   challenge_title: string;
   rating?: number | null;
+  reread?: boolean;
   reason?: string | null;
 }
 
@@ -177,7 +178,8 @@ export default function FindBooks() {
                       {b.reads.map((r, i) => (
                         <li key={`r${i}`} className="small">
                           <strong>{r.display_name}</strong> read it for “{r.prompt_title}”
-                          {r.rating ? ` · ${'★'.repeat(r.rating)}` : ''}{' '}
+                          {r.rating ? ` · ${'★'.repeat(r.rating)}` : ''}
+                          {r.reread && <> · <span className="badge">Re-read</span></>}{' '}
                           <Link className="muted" to={`/challenges/${r.challenge_id}`}>{r.challenge_title}</Link>
                         </li>
                       ))}

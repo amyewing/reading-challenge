@@ -48,6 +48,7 @@ interface ProfileEntry extends WithPrompt {
   finished_on: string | null;
   rating: number | null;
   notes: string | null;
+  reread: boolean;
 }
 
 interface ProfileConsideration extends WithPrompt {
@@ -236,6 +237,7 @@ export default function ProfilePage() {
                       <p className="small muted">
                         <Where row={r} />
                         {r.finished_on && ` · finished ${formatDate(r.finished_on)}`}
+                        {r.reread && <> · <span className="badge">Re-read</span></>}
                       </p>
                       {r.notes && <p className="small notes">{r.notes}</p>}
                     </div>

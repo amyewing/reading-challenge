@@ -437,7 +437,7 @@ route('GET', '/api/challenges/:challengeId', async ({ q, params }) => {
     [params.challengeId],
   );
   const entries = await q(
-    `select e.id, e.prompt_id, e.user_id, e.finished_on::text, e.rating, e.notes,
+    `select e.id, e.prompt_id, e.user_id, e.finished_on::text, e.rating, e.notes, e.reread,
             json_build_object('id', b.id, 'title', b.title, 'author', b.author, 'cover_url', b.cover_url, 'open_library_key', b.open_library_key, 'cover_added_by', b.cover_added_by) as books,
             json_build_object('display_name', p.display_name) as profiles
      from entries e
@@ -565,6 +565,7 @@ function entryDetails(body: any) {
     finishedOn: date(body.finishedOn, 'Finished date'),
     rating: rating(body.rating),
     notes: text(body.notes, 'Notes', { max: 5000 }),
+    reread: body.reread === true,
   };
 }
 
@@ -599,10 +600,10 @@ route('POST', '/api/prompts/:promptId/entries', async ({ q, params, body }) => {
   if (n >= MAX_BOOKS_PER_PROMPT) throw badRequest(`You can log up to ${MAX_BOOKS_PER_PROMPT} books for one prompt.`);
 
   const [entry] = await q(
-    `insert into entries (challenge_id, prompt_id, user_id, book_id, finished_on, rating, notes)
-     values ($1, $2, current_user_id(), $3, $4, $5, $6)
+    `insert into entries (challenge_id, prompt_id, user_id, book_id, finished_on, rating, notes, reread)
+     values ($1, $2, current_user_id(), $3, $4, $5, $6, $7)
      returning id`,
-    [prompt.challenge_id, params.promptId, bookId, details.finishedOn, details.rating, details.notes],
+    [prompt.challenge_id, params.promptId, bookId, details.finishedOn, details.rating, details.notes, details.reread],
   );
   await graduateConsideration(q, params.promptId, bookId);
   return { id: entry.id, bookId };
@@ -621,9 +622,9 @@ route('PUT', '/api/entries/:entryId', async ({ q, params, body }) => {
   await checkNotLoggedTwice(q, entry.prompt_id, bookId, entry.id);
 
   await q(
-    `update entries set book_id = $2, finished_on = $3, rating = $4, notes = $5, updated_at = now()
+    `update entries set book_id = $2, finished_on = $3, rating = $4, notes = $5, reread = $6, updated_at = now()
      where id = $1`,
-    [entry.id, bookId, details.finishedOn, details.rating, details.notes],
+    [entry.id, bookId, details.finishedOn, details.rating, details.notes, details.reread],
   );
   await graduateConsideration(q, entry.prompt_id, bookId);
   return { id: entry.id, bookId };
@@ -960,7 +961,7 @@ route('GET', '/api/people/:userId', async ({ q, params }) => {
   );
 
   const entries = await q(
-    `select e.id, e.finished_on::text, e.rating, e.notes, e.created_at,
+    `select e.id, e.finished_on::text, e.rating, e.notes, e.reread, e.created_at,
             json_build_object('id', b.id, 'title', b.title, 'author', b.author, 'cover_url', b.cover_url, 'open_library_key', b.open_library_key, 'cover_added_by', b.cover_added_by) as books,
             pr.id as prompt_id, pr.title as prompt_title, c.id as challenge_id, c.title as challenge_title
      from entries e
@@ -1059,6 +1060,15 @@ async function bookTagSummary(q: Query, bookId: string) {
 route('GET', '/api/books/:bookId/tags', async ({ q, params }) => bookTagSummary(q, params.bookId));
 
 /** Replace your tags on a book */
+/** Has this person logged this book before (in any challenge)? Used to pre-tick "re-read". */
+route('GET', '/api/books/:bookId/read-before', async ({ q, params }) => {
+  const [row] = await q(
+    'select exists(select 1 from entries where book_id = $1 and user_id = current_user_id()) as read_before',
+    [params.bookId],
+  );
+  return { readBefore: row.read_before };
+});
+
 route('PUT', '/api/books/:bookId/my-tags', async ({ q, params, body }) => {
   const raw = Array.isArray(body.tagIds) ? body.tagIds : null;
   if (!raw) throw badRequest('tagIds must be a list.');
@@ -1103,7 +1113,7 @@ route('POST', '/api/books/search', async ({ q, body }) => {
                 from book_tags bt join tags t on t.id = bt.tag_id
                 where bt.book_id = b.id group by t.id) x), '[]') as tags,
             coalesce((select json_agg(r order by r.created_at desc) from (
-                select e.created_at, e.rating, p.display_name, pr.title as prompt_title,
+                select e.created_at, e.rating, e.reread, p.display_name, pr.title as prompt_title,
                        c.id as challenge_id, c.title as challenge_title
                 from entries e
                 join profiles p on p.id = e.user_id
