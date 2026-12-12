@@ -210,6 +210,14 @@ create table reflection_comments (
 );
 create index reflection_comments_idx on reflection_comments (reflection_id, created_at);
 
+-- When each person last opened the comments on a reflection (drives "new" counts; migration 017)
+create table reflection_comment_reads (
+  reflection_id uuid not null references challenge_reflections(id) on delete cascade,
+  user_id       text not null default current_user_id() references profiles(id) on delete cascade,
+  last_read_at  timestamptz not null default now(),
+  primary key (reflection_id, user_id)
+);
+
 -- Tag library: suggested tags (see db/tags_seed.sql) plus tags people add
 create table tags (
   id          uuid primary key default gen_random_uuid(),
@@ -547,7 +555,8 @@ alter table prompt_messages enable row level security;
 alter table prompt_message_reads enable row level security;
 alter table challenge_reflections enable row level security;
 alter table reflection_comments   enable row level security;
-alter table tags          enable row level security;
+alter table reflection_comment_reads enable row level security;
+alter table tags         enable row level security;
 alter table book_tags     enable row level security;
 
 -- profiles: see yourself and people you share a group with; edit yourself
@@ -724,6 +733,12 @@ create policy reflection_comments_delete on reflection_comments for delete using
     where r.id = reflection_id and (r.user_id = (select current_user_id()) or can_manage_challenge(r.challenge_id))
   )
 );
+
+-- reflection_comment_reads: only your own
+create policy reflection_comment_reads_select on reflection_comment_reads for select using (user_id = (select current_user_id()));
+create policy reflection_comment_reads_insert on reflection_comment_reads for insert with check (user_id = (select current_user_id()));
+create policy reflection_comment_reads_update on reflection_comment_reads for update
+  using (user_id = (select current_user_id())) with check (user_id = (select current_user_id()));
 
 
 -- tags / book_tags: any signed-in person sees the library and how books are tagged;

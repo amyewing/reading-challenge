@@ -6316,6 +6316,60 @@ route("POST", "/api/me/tutorial-seen", async ({ q }) => {
   await q("update profiles set tutorial_seen_at = coalesce(tutorial_seen_at, now()) where id = current_user_id()");
   return { ok: true };
 });
+route("GET", "/api/me/unread-discussions", async ({ q }) => {
+  return q(
+    `select * from (
+       select case when m.book_id is null then 'prompt' else 'book' end as kind,
+              g.id as group_id, g.name as group_name, c.id as challenge_id, c.title as challenge_title,
+              pr.id as prompt_id, pr.title as prompt_title, b.id as book_id, b.title as book_title,
+              null::uuid as reflection_id, null::text as reflection_user_id, null::text as reflection_owner,
+              (count(*) filter (where m.user_id <> current_user_id()
+                                  and m.created_at > coalesce(r.last_read_at, '-infinity')))::int as unread,
+              (min(m.created_at) > coalesce(r.last_read_at, '-infinity')) as new_thread,
+              max(m.created_at) filter (where m.user_id <> current_user_id()
+                                          and m.created_at > coalesce(r.last_read_at, '-infinity')) as last_at,
+              (array_agg(p.display_name order by m.created_at desc)
+                 filter (where m.user_id <> current_user_id()
+                           and m.created_at > coalesce(r.last_read_at, '-infinity')))[1] as last_author
+       from prompt_messages m
+       join prompts pr on pr.id = m.prompt_id
+       join challenges c on c.id = m.challenge_id
+       join groups g on g.id = c.group_id
+       join profiles p on p.id = m.user_id
+       left join books b on b.id = m.book_id
+       left join prompt_message_reads r on r.prompt_id = m.prompt_id and r.user_id = current_user_id()
+                                       and r.book_id is not distinct from m.book_id
+       group by m.prompt_id, m.book_id, g.id, c.id, pr.id, b.id, r.last_read_at
+       having count(*) filter (where m.user_id <> current_user_id()
+                                 and m.created_at > coalesce(r.last_read_at, '-infinity')) > 0
+       union all
+       select 'reflection' as kind,
+              g.id, g.name, c.id, c.title,
+              null::uuid, null::text, null::uuid, null::text,
+              rf.id, rf.user_id, op.display_name,
+              (count(*) filter (where k.user_id <> current_user_id()
+                                  and k.created_at > coalesce(rr.last_read_at, '-infinity')))::int,
+              (min(k.created_at) > coalesce(rr.last_read_at, '-infinity')),
+              max(k.created_at) filter (where k.user_id <> current_user_id()
+                                          and k.created_at > coalesce(rr.last_read_at, '-infinity')),
+              (array_agg(kp.display_name order by k.created_at desc)
+                 filter (where k.user_id <> current_user_id()
+                           and k.created_at > coalesce(rr.last_read_at, '-infinity')))[1]
+       from reflection_comments k
+       join challenge_reflections rf on rf.id = k.reflection_id
+       join challenges c on c.id = rf.challenge_id
+       join groups g on g.id = c.group_id
+       join profiles op on op.id = rf.user_id
+       join profiles kp on kp.id = k.user_id
+       left join reflection_comment_reads rr on rr.reflection_id = rf.id and rr.user_id = current_user_id()
+       group by rf.id, g.id, c.id, op.id, rr.last_read_at
+       having count(*) filter (where k.user_id <> current_user_id()
+                                 and k.created_at > coalesce(rr.last_read_at, '-infinity')) > 0
+     ) threads
+     order by last_at desc
+     limit 30`
+  );
+});
 function avatarData(value, maxLength = 8e4) {
   if (value === null || value === "") return null;
   if (typeof value !== "string" || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value)) {
@@ -6632,6 +6686,10 @@ route("GET", "/api/challenges/:challengeId", async ({ q, params }) => {
     `select m.prompt_id, m.book_id, count(*)::int as count,
             count(*) filter (where m.user_id <> current_user_id()
                                and m.created_at > coalesce(r.last_read_at, '-infinity'))::int as unread,
+            -- a thread someone has just started: its first post came after you last opened it
+            (count(*) filter (where m.user_id <> current_user_id()
+                                and m.created_at > coalesce(r.last_read_at, '-infinity')) > 0
+             and min(m.created_at) > coalesce(r.last_read_at, '-infinity')) as new_thread,
             case when b.id is null then null
                  else json_build_object('id', b.id, 'title', b.title, 'author', b.author, 'cover_url', b.cover_url, 'open_library_key', b.open_library_key, 'cover_added_by', b.cover_added_by) end as books
      from prompt_messages m
@@ -6646,9 +6704,13 @@ route("GET", "/api/challenges/:challengeId", async ({ q, params }) => {
     `select r.id, r.user_id, r.thoughts, r.private, r.favorite_prompt_id, r.updated_at,
             case when b.id is null then null
                  else json_build_object('id', b.id, 'title', b.title, 'author', b.author, 'cover_url', b.cover_url, 'open_library_key', b.open_library_key, 'cover_added_by', b.cover_added_by) end as favorite_book,
-            (select count(*)::int from reflection_comments k where k.reflection_id = r.id) as comment_count
+            (select count(*)::int from reflection_comments k where k.reflection_id = r.id) as comment_count,
+            (select count(*)::int from reflection_comments k
+              where k.reflection_id = r.id and k.user_id <> current_user_id()
+                and k.created_at > coalesce(rr.last_read_at, '-infinity')) as unread_count
      from challenge_reflections r
      left join books b on b.id = r.favorite_book_id
+     left join reflection_comment_reads rr on rr.reflection_id = r.id and rr.user_id = current_user_id()
      where r.challenge_id = $1
      order by r.created_at`,
     [params.challengeId]
@@ -6950,10 +7012,18 @@ route("DELETE", "/api/challenges/:challengeId/reflection", async ({ q, params })
   await q("delete from challenge_reflections where challenge_id = $1 and user_id = current_user_id()", [params.challengeId]);
   return { ok: true };
 });
+async function markReflectionRead(q, reflectionId) {
+  await q(
+    `insert into reflection_comment_reads (reflection_id, user_id, last_read_at)
+     values ($1, current_user_id(), now())
+     on conflict (reflection_id, user_id) do update set last_read_at = now()`,
+    [reflectionId]
+  );
+}
 route("GET", "/api/reflections/:reflectionId/comments", async ({ q, params }) => {
   const [reflection] = await q("select id from challenge_reflections where id = $1", [params.reflectionId]);
   if (!reflection) throw notFound("Those thoughts were not found, or are private.");
-  return q(
+  const comments = await q(
     `select * from (
        select k.id, k.user_id, k.body, k.spoiler, k.created_at, k.edited_at,
               json_build_object('display_name', p.display_name) as profiles
@@ -6965,6 +7035,8 @@ route("GET", "/api/reflections/:reflectionId/comments", async ({ q, params }) =>
      order by created_at`,
     [params.reflectionId]
   );
+  await markReflectionRead(q, params.reflectionId);
+  return comments;
 });
 route("POST", "/api/reflections/:reflectionId/comments", async ({ q, params, body }) => {
   const [reflection] = await q("select id from challenge_reflections where id = $1", [params.reflectionId]);
@@ -6974,6 +7046,7 @@ route("POST", "/api/reflections/:reflectionId/comments", async ({ q, params, bod
     "insert into reflection_comments (reflection_id, user_id, body, spoiler) values ($1, current_user_id(), $2, $3) returning id",
     [params.reflectionId, input.text, input.spoiler]
   );
+  await markReflectionRead(q, params.reflectionId);
   return { id: row.id };
 });
 route("PUT", "/api/reflection-comments/:commentId", async ({ q, params, body }) => {

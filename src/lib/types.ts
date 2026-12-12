@@ -131,7 +131,29 @@ export interface MessageCount {
   book_id: string | null;
   count: number;
   unread: number;
+  /** Someone started this thread since you last opened it (rather than replying in one you've read) */
+  new_thread: boolean;
   books: Book | null;
+}
+
+/** A discussion with posts you haven't read (the "New in discussions" list on Home) */
+export interface UnreadDiscussion {
+  kind: 'prompt' | 'book' | 'reflection';
+  group_id: string;
+  group_name: string;
+  challenge_id: string;
+  challenge_title: string;
+  prompt_id: string | null;
+  prompt_title: string | null;
+  book_id: string | null;
+  book_title: string | null;
+  reflection_id: string | null;
+  reflection_user_id: string | null;
+  reflection_owner: string | null;
+  unread: number;
+  new_thread: boolean;
+  last_at: string;
+  last_author: string | null;
 }
 
 /** What someone shared on finishing a challenge */
@@ -144,5 +166,7 @@ export interface Reflection {
   favorite_prompt_id: string | null;
   favorite_book: Book | null;
   comment_count: number;
+  /** Comments by other people since you last opened them */
+  unread_count: number;
   updated_at: string;
 }

@@ -104,7 +104,7 @@ export default function ReflectionDialog({ challengeId, reflection, challengeTit
             placeholder="Write a comment…"
             myId={myId}
             canModerate={canModerate || mine}
-            unread={0}
+            unread={reflection.unread_count}
             onChanged={onChanged}
           />
         </div>

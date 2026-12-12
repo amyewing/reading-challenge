@@ -71,12 +71,15 @@ export default function ChallengePage() {
   const { challengeId } = useParams();
   const me = useMe();
   const navigate = useNavigate();
-  const [dialog, setDialog] = useState<Dialog | null>(null);
-  // A link like ?discuss=<prompt>&book=<book> (from Find books) opens that book's thread
+  // Links open a discussion: ?discuss=<prompt>&book=<book> (from Find books and the Home list) opens
+  // that book's thread, ?discuss=<prompt> the prompt's own thread, and ?thoughts=<reflection> the
+  // comments on someone's thoughts on finishing
   const [search] = useSearchParams();
   const linkPrompt = search.get('discuss');
   const linkBook = search.get('book');
-  const [expanded, setExpanded] = useState<Record<string, boolean>>(linkPrompt && linkBook ? { [linkPrompt]: true } : {});
+  const linkThoughts = search.get('thoughts');
+  const [dialog, setDialog] = useState<Dialog | null>(linkThoughts ? { kind: 'thoughts', reflectionId: linkThoughts } : null);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>(linkPrompt ? { [linkPrompt]: true } : {});
   const [hideFinished, setHideFinished] = useState(false);
   // Which prompts' "considering" lists you have folded or opened yourself (on this device)
   const [listFold, setListFold] = useState<Record<string, boolean>>(() => {
@@ -96,7 +99,7 @@ export default function ChallengePage() {
     }
   }
   // Prompts whose general discussion is open
-  const [chat, setChat] = useState<Record<string, boolean | undefined>>({});
+  const [chat, setChat] = useState<Record<string, boolean | undefined>>(linkPrompt && !linkBook ? { [linkPrompt]: true } : {});
   // Open book threads, by "promptId:bookId": the row each is shown under ('first' = the first row with that book)
   const [threads, setThreads] = useState<Record<string, string | undefined>>(
     linkPrompt && linkBook ? { [`${linkPrompt}:${linkBook}`]: 'first' } : {},
@@ -120,11 +123,12 @@ export default function ChallengePage() {
 
   // Bring a linked thread into view once the page has loaded
   useEffect(() => {
-    if (!data.data || scrolledToLink.current || !linkPrompt || !linkBook) return;
+    if (!data.data || scrolledToLink.current || !linkPrompt) return;
     scrolledToLink.current = true;
     setTimeout(() => {
       const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      document.getElementById(`thread-${linkPrompt}-${linkBook}`)?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'center' });
+      const id = linkBook ? `thread-${linkPrompt}-${linkBook}` : `discuss-${linkPrompt}`;
+      document.getElementById(id)?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'center' });
     }, 150);
   }, [data.data]);
 
@@ -174,12 +178,15 @@ export default function ChallengePage() {
   const messageCounts = data.data.messageCounts ?? [];
   const promptMessages = (promptId: string) => {
     const row = messageCounts.find((c) => c.prompt_id === promptId && c.book_id === null);
-    return { count: row?.count ?? 0, unread: row?.unread ?? 0 };
+    return { count: row?.count ?? 0, unread: row?.unread ?? 0, newThread: row?.new_thread ?? false };
   };
   const bookMessages = (promptId: string, bookId: string) => {
     const row = messageCounts.find((c) => c.prompt_id === promptId && c.book_id === bookId);
-    return { count: row?.count ?? 0, unread: row?.unread ?? 0 };
+    return { count: row?.count ?? 0, unread: row?.unread ?? 0, newThread: row?.new_thread ?? false };
   };
+  // "(3 · 1 new)", or "(3 · new discussion)" when someone has just started the thread
+  const newLabel = (count: number, unread: number, newThread: boolean) =>
+    count > 0 ? ` (${count}${unread > 0 ? ` · ${newThread ? 'new discussion' : `${unread} new`}` : ''})` : '';
 
   // Book threads open under the row they were opened from; a book can appear in several rows
   // (yours and other people's), so only one shows the thread at a time.
@@ -198,7 +205,7 @@ export default function ChallengePage() {
     const first = !seenThreads.has(key);
     seenThreads.add(key);
     const isOpen = threads[key] === rowId || (threads[key] === 'first' && first);
-    const { count, unread } = bookMessages(prompt.id, book.id);
+    const { count, unread, newThread } = bookMessages(prompt.id, book.id);
     const button = (
       <button
         type="button"
@@ -209,7 +216,7 @@ export default function ChallengePage() {
         <ChatBubbleIcon />
         {isOpen
           ? 'Hide discussion'
-          : `Discussion${count > 0 ? ` (${count}${unread > 0 ? ` · ${unread} new` : ''})` : ''}`}
+          : `Discussion${newLabel(count, unread, newThread)}`}
       </button>
     );
     const thread = isOpen && (
@@ -388,10 +395,10 @@ export default function ChallengePage() {
                       reflection ? (
                           <button
                             type="button"
-                            className="celebrate-button"
+                            className={`celebrate-button ${reflection.unread_count > 0 ? 'has-new' : ''}`}
                             onClick={() => setDialog({ kind: 'thoughts', reflectionId: reflection.id })}
-                            title={`Finished! Read ${p.id === me.id ? 'your' : p.name + '’s'} thoughts`}
-                            aria-label={`Read ${p.id === me.id ? 'your' : p.name + '’s'} thoughts on finishing${reflection.comment_count > 0 ? `, ${reflection.comment_count} ${reflection.comment_count === 1 ? 'comment' : 'comments'}` : ''}`}
+                            title={`Finished! Read ${p.id === me.id ? 'your' : p.name + '’s'} thoughts${reflection.unread_count > 0 ? ` (${reflection.unread_count} new)` : ''}`}
+                            aria-label={`Read ${p.id === me.id ? 'your' : p.name + '’s'} thoughts on finishing${reflection.comment_count > 0 ? `, ${reflection.comment_count} ${reflection.comment_count === 1 ? 'comment' : 'comments'}` : ''}${reflection.unread_count > 0 ? `, ${reflection.unread_count} new` : ''}`}
                           >
                             <CelebrateIcon />
                             {reflection.comment_count > 0 && <span className="celebrate-count">{reflection.comment_count > 9 ? "9+" : reflection.comment_count}</span>}
@@ -733,14 +740,14 @@ export default function ChallengePage() {
                 </div>
               )}
 
-              <div className="discussion">
+              <div className="discussion" id={`discuss-${prompt.id}`}>
                 <button
                   className="link small"
                   onClick={() => setChat({ ...chat, [prompt.id]: chatOpen ? undefined : true })}
                   aria-expanded={!!chatOpen}
                 >
                   {chatOpen ? 'Hide discussion' : 'Discuss this prompt'}
-                  {talk.count > 0 && ` (${talk.count}${talk.unread > 0 ? ` · ${talk.unread} new` : ''})`}
+                  {newLabel(talk.count, talk.unread, talk.newThread)}
                 </button>
                 {chatOpen && (
                   <PromptChat
