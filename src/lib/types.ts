@@ -156,6 +156,36 @@ export interface UnreadDiscussion {
   last_author: string | null;
 }
 
+/** One thing another person did in your groups (the activity part of "While you were away" on Home) */
+export interface ActivityItem {
+  kind: 'finished' | 'completed' | 'thoughts' | 'reading' | 'considering' | 'joined' | 'launched';
+  at: string;
+  actor_id: string;
+  actor_name: string | null;
+  group_id: string;
+  group_name: string;
+  /** null for someone joining a group */
+  challenge_id: string | null;
+  challenge_title: string | null;
+  prompt_id: string | null;
+  prompt_title: string | null;
+  book_id: string | null;
+  book_title: string | null;
+  book_author: string | null;
+  rating: number | null;
+  reread: boolean | null;
+  /** Approximate percentage read, for "started reading" */
+  progress: number | null;
+  /** The thoughts someone shared, for "shared their thoughts" */
+  reflection_id: string | null;
+}
+
+export interface ActivityFeed {
+  /** Where the window starts: what's listed happened after this */
+  since: string | null;
+  items: ActivityItem[];
+}
+
 /** What someone shared on finishing a challenge */
 export interface Reflection {
   id: string;

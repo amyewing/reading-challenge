@@ -1,10 +1,9 @@
 import { FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
-import { useMe, useOpenTutorial } from '../App';
+import { useOpenTutorial } from '../App';
 import { useAsync } from '../lib/useAsync';
-import { timeAgo } from '../components/ChatMessage';
-import type { UnreadDiscussion } from '../lib/types';
+import WhileAway from '../components/WhileAway';
 
 interface GroupRow {
   id: string;
@@ -14,30 +13,10 @@ interface GroupRow {
   challenge_count: number;
 }
 
-/** Where a discussion in the "New in discussions" list opens (the challenge page, at that thread) */
-function discussionLink(d: UnreadDiscussion) {
-  const base = `/challenges/${d.challenge_id}`;
-  if (d.kind === 'reflection') return `${base}?thoughts=${d.reflection_id}`;
-  if (d.kind === 'book') return `${base}?discuss=${d.prompt_id}&book=${d.book_id}`;
-  return `${base}?discuss=${d.prompt_id}`;
-}
-
-/** What the discussion is about, from the group down: "Group › Challenge › Prompt › Book" */
-function discussionPath(d: UnreadDiscussion, myId: string) {
-  const tail =
-    d.kind === 'reflection'
-      ? [d.reflection_user_id === myId ? 'Your thoughts on finishing' : `${d.reflection_owner ?? 'Someone'}’s thoughts on finishing`]
-      : [d.prompt_title, d.kind === 'book' ? d.book_title : null];
-  return [d.group_name, d.challenge_title, ...tail].filter(Boolean).join(' › ');
-}
-
 export default function Home() {
   const navigate = useNavigate();
-  const me = useMe();
   const openTutorial = useOpenTutorial();
   const groups = useAsync(() => api<GroupRow[]>('/api/groups'), []);
-  // Discussions with posts you haven't read. A failure here just hides the list: it isn't worth an error.
-  const unread = useAsync(() => api<UnreadDiscussion[]>('/api/me/unread-discussions'), []);
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -59,27 +38,7 @@ export default function Home() {
 
   return (
     <>
-      {unread.data && unread.data.length > 0 && (
-        <section className="card new-discussions" aria-labelledby="new-discussions-heading">
-          <h2 id="new-discussions-heading">New in discussions</h2>
-          <ul>
-            {unread.data.map((d) => (
-              <li key={`${d.kind}:${d.prompt_id ?? ''}:${d.book_id ?? ''}:${d.reflection_id ?? ''}`}>
-                <Link to={discussionLink(d)} className="new-discussion-link">
-                  <span className="new-discussion-path">{discussionPath(d, me.id)}</span>
-                  <span className="new-discussion-meta small muted">
-                    {d.last_author ? `${d.last_author} · ` : ''}
-                    {timeAgo(d.last_at)}
-                  </span>
-                  <span className={d.new_thread ? 'badge new-badge' : 'new-count'}>
-                    {d.new_thread ? 'New discussion' : `${d.unread} new`}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <WhileAway />
 
       <h1>Your groups</h1>
       {groups.loading && <p className="muted">Loading…</p>}

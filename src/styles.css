@@ -141,9 +141,17 @@ button.icon { padding: 0.3rem 0.6rem; }
 }
 .strip .badge { background: var(--card); }
 
-/* Home: discussions with posts you haven't read */
-.new-discussions ul { list-style: none; margin: 0; padding: 0; }
-.new-discussions li + li { border-top: 1px solid #e8dcc0; }
+/* Home: "While you were away" — discussions with posts you haven't read, and what others have done */
+.while-away ul { list-style: none; margin: 0; padding: 0; }
+.while-away li + li { border-top: 1px solid #e8dcc0; }
+.while-away h3 { font-size: 0.8rem; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.08em; margin: 1rem 0 0.2rem; color: var(--green); }
+.while-away-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.while-away-head h2, .while-away-head p { margin-bottom: 0; }
+.while-away-head button { flex: none; }
+.while-away > button.link { margin-top: 0.5rem; }
+.activity-line { padding: 0.55rem 0.25rem; display: flex; flex-direction: column; gap: 0.1rem; }
+.activity-what a:not(.person-link) { color: inherit; font-weight: 600; text-decoration-color: var(--sage-mid); }
+.activity-stars { color: var(--red); white-space: nowrap; }
 .new-discussion-link {
   display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 0.9rem; align-items: center;
   padding: 0.6rem 0.25rem; color: inherit; text-decoration: none; border-radius: 8px;

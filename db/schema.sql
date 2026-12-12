@@ -33,7 +33,9 @@ create table profiles (
   featured_note text check (featured_note is null or length(featured_note) <= 1000),
   avatar_thumb  text check (avatar_thumb is null or (avatar_thumb like 'data:image/jpeg;base64,%' and length(avatar_thumb) <= 12000)),
   avatar_preset text check (avatar_preset is null or avatar_preset ~ '^[a-z-]{1,30}$'),  -- a built-in literary icon
-  tutorial_seen_at timestamptz                                 -- when they closed the first-time guide (null: show it once)
+  tutorial_seen_at timestamptz,                                -- when they closed the first-time guide (null: show it once)
+  last_active_at timestamptz,                                  -- when they last used the app (migration 018)
+  away_since    timestamptz                                    -- start of the "while you were away" window on Home
 );
 
 create table groups (
@@ -155,6 +157,8 @@ create table considerations (
   started_on    date,
   -- true when the book you're reading is a re-read (carries into entries.reread when you log it)
   reread        boolean not null default false,
+  -- when you started reading it (null while considering, and for books already being read before migration 018)
+  reading_started_at timestamptz,
   unique (prompt_id, user_id, book_id)
 );
 create index considerations_challenge_idx on considerations (challenge_id);

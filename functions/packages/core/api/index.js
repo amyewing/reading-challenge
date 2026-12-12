@@ -6316,6 +6316,144 @@ route("POST", "/api/me/tutorial-seen", async ({ q }) => {
   await q("update profiles set tutorial_seen_at = coalesce(tutorial_seen_at, now()) where id = current_user_id()");
   return { ok: true };
 });
+async function noteVisit(q) {
+  await q(
+    `update profiles
+     set away_since = case when last_active_at < now() - interval '1 hour' then last_active_at else away_since end,
+         last_active_at = now()
+     where id = current_user_id()
+       and (last_active_at is null or last_active_at < now() - interval '2 minutes')`
+  );
+}
+route("GET", "/api/me/activity", async ({ q }) => {
+  const [span] = await q(
+    `select greatest(coalesce(away_since, created_at), now() - interval '30 days') as since
+     from profiles where id = current_user_id()`
+  );
+  if (!span) return { since: null, items: [] };
+  const items = await q(
+    `with mine as (
+       -- per group: when to start counting (the later of your window and when you joined)
+       select group_id, greatest($1::timestamptz, joined_at) as since
+       from group_members where user_id = current_user_id()
+     )
+     select * from (
+       -- a book finished (logged against a prompt)
+       select 'finished' as kind, e.created_at as at, e.user_id as actor_id, p.display_name as actor_name,
+              g.id as group_id, g.name as group_name, c.id as challenge_id, c.title as challenge_title,
+              pr.id as prompt_id, pr.title as prompt_title, b.id as book_id, b.title as book_title, b.author as book_author,
+              e.rating::int as rating, e.reread as reread, null::int as progress, null::uuid as reflection_id
+       from entries e
+       join challenges c on c.id = e.challenge_id
+       join mine on mine.group_id = c.group_id
+       join groups g on g.id = c.group_id
+       join prompts pr on pr.id = e.prompt_id
+       join books b on b.id = e.book_id
+       left join profiles p on p.id = e.user_id
+       where e.user_id <> current_user_id() and e.created_at > mine.since
+
+       union all
+       -- a whole challenge finished: the moment their last prompt was first covered
+       select 'completed', f.at, f.user_id, p.display_name, g.id, g.name, c.id, c.title,
+              null::uuid, null::text, null::uuid, null::text, null::text, null::int, null::boolean, null::int, null::uuid
+       from (
+         select challenge_id, user_id, max(first_at) as at
+         from (select challenge_id, prompt_id, user_id, min(created_at) as first_at
+               from entries group by challenge_id, prompt_id, user_id) firsts
+         group by challenge_id, user_id
+       ) f
+       join challenges c on c.id = f.challenge_id
+       join mine on mine.group_id = c.group_id
+       join groups g on g.id = c.group_id
+       left join profiles p on p.id = f.user_id
+       where f.user_id <> current_user_id() and f.at > mine.since and has_finished_challenge(f.challenge_id, f.user_id)
+
+       union all
+       -- thoughts shared on finishing a challenge
+       select 'thoughts', rf.created_at, rf.user_id, p.display_name, g.id, g.name, c.id, c.title,
+              null::uuid, null::text, null::uuid, null::text, null::text, null::int, null::boolean, null::int, rf.id
+       from challenge_reflections rf
+       join challenges c on c.id = rf.challenge_id
+       join mine on mine.group_id = c.group_id
+       join groups g on g.id = c.group_id
+       left join profiles p on p.id = rf.user_id
+       where rf.user_id <> current_user_id() and rf.created_at > mine.since
+
+       union all
+       -- a book someone has started reading
+       select 'reading', k.reading_started_at, k.user_id, p.display_name, g.id, g.name, c.id, c.title,
+              pr.id, pr.title, b.id, b.title, b.author, null::int, k.reread, k.progress::int, null::uuid
+       from considerations k
+       join challenges c on c.id = k.challenge_id
+       join mine on mine.group_id = c.group_id
+       join groups g on g.id = c.group_id
+       join prompts pr on pr.id = k.prompt_id
+       join books b on b.id = k.book_id
+       left join profiles p on p.id = k.user_id
+       where k.user_id <> current_user_id() and k.status = 'reading' and k.reading_started_at > mine.since
+
+       union all
+       -- a book someone has added to their list for a prompt
+       select 'considering', k.created_at, k.user_id, p.display_name, g.id, g.name, c.id, c.title,
+              pr.id, pr.title, b.id, b.title, b.author, null::int, null::boolean, null::int, null::uuid
+       from considerations k
+       join challenges c on c.id = k.challenge_id
+       join mine on mine.group_id = c.group_id
+       join groups g on g.id = c.group_id
+       join prompts pr on pr.id = k.prompt_id
+       join books b on b.id = k.book_id
+       left join profiles p on p.id = k.user_id
+       where k.user_id <> current_user_id() and k.status = 'considering' and k.created_at > mine.since
+
+       union all
+       -- someone joined a group
+       select 'joined', gm.joined_at, gm.user_id, p.display_name, g.id, g.name, null::uuid, null::text,
+              null::uuid, null::text, null::uuid, null::text, null::text, null::int, null::boolean, null::int, null::uuid
+       from group_members gm
+       join mine on mine.group_id = gm.group_id
+       join groups g on g.id = gm.group_id
+       left join profiles p on p.id = gm.user_id
+       where gm.user_id <> current_user_id() and gm.joined_at > mine.since
+
+       union all
+       -- a challenge was launched (the actor is its organiser)
+       select 'launched', c.launched_at, c.created_by, p.display_name, g.id, g.name, c.id, c.title,
+              null::uuid, null::text, null::uuid, null::text, null::text, null::int, null::boolean, null::int, null::uuid
+       from challenges c
+       join mine on mine.group_id = c.group_id
+       join groups g on g.id = c.group_id
+       left join profiles p on p.id = c.created_by
+       where c.created_by <> current_user_id() and c.status = 'active' and c.launched_at > mine.since
+     ) activity
+     order by at desc
+     limit 100`,
+    [span.since]
+  );
+  return { since: span.since, items };
+});
+route("POST", "/api/me/caught-up", async ({ q }) => {
+  await q("update profiles set away_since = now() where id = current_user_id()");
+  await q(
+    `insert into prompt_message_reads (prompt_id, user_id, book_id, last_read_at)
+     select m.prompt_id, current_user_id(), m.book_id, now()
+     from prompt_messages m
+     left join prompt_message_reads r on r.prompt_id = m.prompt_id and r.user_id = current_user_id()
+                                     and r.book_id is not distinct from m.book_id
+     where m.user_id <> current_user_id() and m.created_at > coalesce(r.last_read_at, '-infinity')
+     group by m.prompt_id, m.book_id
+     on conflict (prompt_id, user_id, book_id) do update set last_read_at = now()`
+  );
+  await q(
+    `insert into reflection_comment_reads (reflection_id, user_id, last_read_at)
+     select k.reflection_id, current_user_id(), now()
+     from reflection_comments k
+     left join reflection_comment_reads rr on rr.reflection_id = k.reflection_id and rr.user_id = current_user_id()
+     where k.user_id <> current_user_id() and k.created_at > coalesce(rr.last_read_at, '-infinity')
+     group by k.reflection_id
+     on conflict (reflection_id, user_id) do update set last_read_at = now()`
+  );
+  return { ok: true };
+});
 route("GET", "/api/me/unread-discussions", async ({ q }) => {
   return q(
     `select * from (
@@ -6886,6 +7024,7 @@ route("PUT", "/api/considerations/:considerationId/reading", async ({ q, params,
   await q(
     `update considerations
      set status = 'reading', progress = $2, started_on = coalesce(started_on, current_date),
+         reading_started_at = coalesce(reading_started_at, now()),
          reread = coalesce($5::boolean, reread), updated_at = now()
      where user_id = current_user_id() and challenge_id = $3 and book_id = $4
        and (id = $1 or status = 'reading')`,
@@ -6895,7 +7034,7 @@ route("PUT", "/api/considerations/:considerationId/reading", async ({ q, params,
 });
 route("DELETE", "/api/considerations/:considerationId/reading", async ({ q, params }) => {
   await q(
-    `update considerations set status = 'considering', progress = null, started_on = null, reread = false, updated_at = now()
+    `update considerations set status = 'considering', progress = null, started_on = null, reading_started_at = null, reread = false, updated_at = now()
      where id = $1 and user_id = current_user_id()`,
     [params.considerationId]
   );
@@ -7301,7 +7440,10 @@ async function handle(req) {
     }
     const userId = await verifyRequest(req.headers["authorization"]);
     const { handler, params } = matched;
-    const result = await asUser(userId, (q) => handler({ q, params, body }));
+    const result = await asUser(userId, async (q) => {
+      await noteVisit(q);
+      return handler({ q, params, body });
+    });
     return { status: 200, body: result };
   } catch (e) {
     if (e instanceof HttpError) return { status: e.status, body: { error: e.message } };
