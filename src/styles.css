@@ -406,10 +406,12 @@ input[type="range"]:focus { outline-offset: 4px; }
 .icon-bubble { flex: none; }
 
 /* Find it: links out to other sites */
-.find-it { position: relative; display: inline-flex; }
+/* The wrapper has no box of its own, so the open list joins the row of buttons and wraps onto its own line:
+   the card grows to fit it instead of clipping a floating dropdown */
+.find-it { display: contents; }
 .find-it-list {
-  position: absolute; top: calc(100% + 4px); left: 0; z-index: 5; list-style: none; margin: 0; padding: 0.35rem;
-  min-width: 11rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-hover);
+  flex: 1 1 100%; list-style: none; margin: 0.1rem 0 0; padding: 0.35rem; box-sizing: border-box;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
 }
 .find-it-list a { display: block; padding: 0.35rem 0.65rem; border-radius: 8px; text-decoration: none; font-size: 0.9rem; }
 .find-it-list a:hover, .find-it-list a:focus-visible { background: var(--sage); }

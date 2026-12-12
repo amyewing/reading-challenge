@@ -4,7 +4,7 @@ import type { Book } from '../lib/types';
 
 interface Props {
   book: Pick<Book, 'title' | 'author' | 'open_library_key'>;
-  /** pill: a small "Find it" button that opens a list (fits in a row of buttons); inline: the links as a line of text */
+  /** pill: a small "Find it" button that opens a list under the row (fits in a row of buttons); inline: the links as a line of text */
   variant?: 'pill' | 'inline';
 }
 
