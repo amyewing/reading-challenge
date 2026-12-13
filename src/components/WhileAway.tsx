@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useMe } from '../App';
@@ -30,23 +30,55 @@ interface Line {
   at: string;
   /** The sentence, as a person link followed by plain text and links */
   what: ReactNode;
-  where: string;
+  /** Where it happened, as links: "Group › Challenge" */
+  where: ReactNode;
+}
+
+/** A book on someone's list, linking to that person's row for it on the prompt in the challenge */
+function BookLink({ a }: { a: ActivityItem }) {
+  return (
+    <Link to={`/challenges/${a.challenge_id}?prompt=${a.prompt_id}&by=${encodeURIComponent(a.actor_id)}&book=${a.book_id}`}>
+      <em>{a.book_title}</em>
+    </Link>
+  );
+}
+
+/** "Group › Challenge", each linking to its page (just the group when there is no challenge) */
+function Where({ a }: { a: ActivityItem }) {
+  return (
+    <>
+      <Link to={`/groups/${a.group_id}`}>{a.group_name}</Link>
+      {a.challenge_id && (
+        <>
+          {' › '}
+          <Link to={`/challenges/${a.challenge_id}`}>{a.challenge_title}</Link>
+        </>
+      )}
+    </>
+  );
+}
+
+/** "A, B and C", or "A, B, C and N more" past four */
+function listOf(parts: ReactNode[], more: number) {
+  const all = more > 0 ? [...parts, <>{more} more</>] : parts;
+  return all.map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && (i === all.length - 1 ? ' and ' : ', ')}
+      {part}
+    </Fragment>
+  ));
 }
 
 /** Turn activity into lines. One person adding several books to their list in one challenge is a single line. */
 function activityLines(items: ActivityItem[]): Line[] {
   const lines: Line[] = [];
-  const lists = new Map<string, { first: ActivityItem; count: number }>();
+  const lists = new Map<string, ActivityItem[]>();
 
   for (const a of items) {
     const who = <PersonLink id={a.actor_id} name={a.actor_name} />;
-    const challenge = a.challenge_id ? `/challenges/${a.challenge_id}` : null;
-    const where = [a.group_name, a.challenge_title].filter(Boolean).join(' › ');
-    const book = a.book_title ? (
-      <Link to={challenge ?? `/groups/${a.group_id}`}>
-        <em>{a.book_title}</em>
-      </Link>
-    ) : null;
+    const challenge = `/challenges/${a.challenge_id}`;
+    const where = <Where a={a} />;
+    const book = <BookLink a={a} />;
     const prompt = a.prompt_title ? <> for “{a.prompt_title}”</> : null;
 
     switch (a.kind) {
@@ -107,11 +139,11 @@ function activityLines(items: ActivityItem[]): Line[] {
       case 'considering': {
         // Newest first, so the first one seen sets where the combined line goes in the list
         const k = `${a.actor_id}:${a.challenge_id}`;
-        const group = lists.get(k);
-        if (group) {
-          group.count += 1;
+        const list = lists.get(k);
+        if (list) {
+          list.push(a);
         } else {
-          lists.set(k, { first: a, count: 1 });
+          lists.set(k, [a]);
           lines.push({ key: `considering:${k}`, at: a.at, where, what: null });
         }
         break;
@@ -120,7 +152,7 @@ function activityLines(items: ActivityItem[]): Line[] {
         lines.push({
           key: `joined:${a.actor_id}:${a.group_id}`,
           at: a.at,
-          where: '',
+          where: null,
           what: (
             <>
               {who} joined <Link to={`/groups/${a.group_id}`}>{a.group_name}</Link>
@@ -132,7 +164,7 @@ function activityLines(items: ActivityItem[]): Line[] {
         lines.push({
           key: `launched:${a.challenge_id}`,
           at: a.at,
-          where: a.group_name,
+          where: <Link to={`/groups/${a.group_id}`}>{a.group_name}</Link>,
           what: (
             <>
               {who} launched <Link to={challenge!}>{a.challenge_title}</Link>
@@ -143,26 +175,23 @@ function activityLines(items: ActivityItem[]): Line[] {
     }
   }
 
-  // Fill in the combined "added to their list" lines now that each one's count is known
+  // Fill in the combined "added to their list" lines now that each one's books are known
   return lines.map((line) => {
     if (!line.key.startsWith('considering:')) return line;
-    const { first: a, count } = lists.get(line.key.slice('considering:'.length))!;
+    const list = lists.get(line.key.slice('considering:'.length))!;
+    const a = list[0];
     const who = <PersonLink id={a.actor_id} name={a.actor_name} />;
-    const challenge = `/challenges/${a.challenge_id}`;
+    const shown = list.length > 4 ? list.slice(0, 3) : list;
     return {
       ...line,
       what:
-        count === 1 ? (
+        list.length === 1 ? (
           <>
-            {who} is thinking about{' '}
-            <Link to={challenge}>
-              <em>{a.book_title}</em>
-            </Link>{' '}
-            for “{a.prompt_title}”
+            {who} is thinking about <BookLink a={a} /> for “{a.prompt_title}”
           </>
         ) : (
           <>
-            {who} added <Link to={challenge}>{count} books</Link> to their list
+            {who} added {listOf(shown.map((b) => <BookLink a={b} />), list.length - shown.length)} to their list
           </>
         ),
     };
@@ -248,7 +277,7 @@ export default function WhileAway() {
               <li key={line.key} className="activity-line">
                 <span className="activity-what">{line.what}</span>
                 <span className="activity-meta small muted">
-                  {line.where ? `${line.where} · ` : ''}
+                  {line.where && <>{line.where} · </>}
                   {timeAgo(line.at)}
                 </span>
               </li>

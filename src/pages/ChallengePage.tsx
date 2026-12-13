@@ -73,13 +73,20 @@ export default function ChallengePage() {
   const navigate = useNavigate();
   // Links open a discussion: ?discuss=<prompt>&book=<book> (from Find books and the Home list) opens
   // that book's thread, ?discuss=<prompt> the prompt's own thread, and ?thoughts=<reflection> the
-  // comments on someone's thoughts on finishing
+  // comments on someone's thoughts on finishing. ?prompt=<prompt>&by=<person>&book=<book> (from
+  // "While you were away" on Home) points at one person's book on a prompt: it opens what others are
+  // reading there and highlights that row.
   const [search] = useSearchParams();
   const linkPrompt = search.get('discuss');
   const linkBook = search.get('book');
   const linkThoughts = search.get('thoughts');
+  const itemPrompt = search.get('prompt');
+  const itemBy = search.get('by');
+  const linkedItem = itemPrompt && itemBy && linkBook ? `item-${itemPrompt}-${itemBy}-${linkBook}` : null;
   const [dialog, setDialog] = useState<Dialog | null>(linkThoughts ? { kind: 'thoughts', reflectionId: linkThoughts } : null);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>(linkPrompt ? { [linkPrompt]: true } : {});
+  const [expanded, setExpanded] = useState<Record<string, boolean>>(
+    linkPrompt ? { [linkPrompt]: true } : itemPrompt ? { [itemPrompt]: true } : {},
+  );
   const [hideFinished, setHideFinished] = useState(false);
   // Which prompts' "considering" lists you have folded or opened yourself (on this device)
   const [listFold, setListFold] = useState<Record<string, boolean>>(() => {
@@ -121,16 +128,25 @@ export default function ChallengePage() {
     [challengeId],
   );
 
-  // Bring a linked thread into view once the page has loaded
+  // Bring a linked thread, or a linked person's book, into view once the page has loaded. If that book
+  // isn't there any more (say they moved it to another prompt), show the prompt instead.
   useEffect(() => {
-    if (!data.data || scrolledToLink.current || !linkPrompt) return;
+    if (!data.data || scrolledToLink.current || !(linkPrompt || itemPrompt)) return;
     scrolledToLink.current = true;
     setTimeout(() => {
       const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const id = linkBook ? `thread-${linkPrompt}-${linkBook}` : `discuss-${linkPrompt}`;
-      document.getElementById(id)?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'center' });
+      const target = linkPrompt
+        ? document.getElementById(linkBook ? `thread-${linkPrompt}-${linkBook}` : `discuss-${linkPrompt}`)
+        : (linkedItem && document.getElementById(linkedItem)) || document.getElementById(`prompt-${itemPrompt}`);
+      target?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'center' });
     }, 150);
   }, [data.data]);
+
+  /** An id for one person's book on a prompt, so a link can point at it; the linked one is highlighted */
+  function itemAnchor(promptId: string, userId: string, bookId: string | undefined) {
+    const id = `item-${promptId}-${userId}-${bookId}`;
+    return { id, className: id === linkedItem ? 'linked-item' : undefined };
+  }
 
   // The moment logging a book finishes the challenge (every prompt has a book of yours), congratulate
   // them and ask what they thought. Never on a plain visit: only when this page's own change flips it.
@@ -485,7 +501,7 @@ export default function ChallengePage() {
             );
 
           return (
-            <li key={prompt.id} className={`prompt card ${done ? 'done' : ''}`}>
+            <li key={prompt.id} id={`prompt-${prompt.id}`} className={`prompt card ${done ? 'done' : ''}`}>
               <div className="strip">
                 <span>Prompt No. {number}</span>
                 {done ? (
@@ -671,7 +687,7 @@ export default function ChallengePage() {
                           <p className="eyebrow others-label">Read</p>
                           <ul>
                             {othersRead.map((e) => (
-                              <li key={e.id}>
+                              <li key={e.id} {...itemAnchor(prompt.id, e.user_id, e.books?.id)}>
                                 <BookCover book={e.books} small onChanged={data.reload} />
                                 <div className="grow">
                                   <strong>{e.books?.title}</strong>
@@ -695,7 +711,7 @@ export default function ChallengePage() {
                           <p className="eyebrow others-label">Reading</p>
                           <ul>
                             {othersReading.map((c) => (
-                              <li key={c.id}>
+                              <li key={c.id} {...itemAnchor(prompt.id, c.user_id, c.books?.id)}>
                                 <BookCover book={c.books} small onChanged={data.reload} />
                                 <div className="grow">
                                   <strong>{c.books?.title}</strong>
@@ -720,7 +736,7 @@ export default function ChallengePage() {
                           <p className="eyebrow others-label">Considering</p>
                           <ul>
                             {othersConsidering.map((c) => (
-                              <li key={c.id}>
+                              <li key={c.id} {...itemAnchor(prompt.id, c.user_id, c.books?.id)}>
                                 <BookCover book={c.books} small onChanged={data.reload} />
                                 <div className="grow">
                                   <strong>{c.books?.title}</strong>

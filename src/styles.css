@@ -152,6 +152,8 @@ button.icon { padding: 0.3rem 0.6rem; }
 .activity-line { padding: 0.55rem 0.25rem; display: flex; flex-direction: column; gap: 0.1rem; }
 .activity-what a:not(.person-link) { color: inherit; font-weight: 600; text-decoration-color: var(--sage-mid); }
 .activity-stars { color: var(--red); white-space: nowrap; }
+.activity-meta a { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--sage-mid); }
+.activity-meta a:hover { color: var(--red); border-bottom-color: var(--red); }
 .new-discussion-link {
   display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 0.9rem; align-items: center;
   padding: 0.6rem 0.25rem; color: inherit; text-decoration: none; border-radius: 8px;
@@ -225,6 +227,12 @@ h1 .badge, h3 .badge { vertical-align: middle; }
 .considering ul, .others ul { list-style: none; padding: 0; margin: 0.6rem 0 0; display: flex; flex-direction: column; gap: 0.7rem; }
 .considering ul { margin: 0; }
 .considering li, .others li { display: flex; gap: 0.7rem; align-items: flex-start; }
+/* The book a link from Home pointed at: a gold wash that fades */
+.others li.linked-item { border-radius: 10px; margin: -0.35rem; padding: 0.35rem; animation: linked-item 3.5s ease-out 0.4s both; }
+@keyframes linked-item { from { background: var(--gold); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .others li.linked-item { animation: none; background: #faf3df; }
+}
 .idea-actions { gap: 0.5rem; flex-wrap: nowrap; }
 .idea-actions button.small { padding: 0.2rem 0.65rem; }
 .add-idea { white-space: nowrap; flex: none; }
